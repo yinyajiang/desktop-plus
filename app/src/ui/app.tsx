@@ -231,7 +231,6 @@ import { AboutTestDialog } from './about/about-test-dialog'
 import { TestCLIActionDialog } from './cli-action/test-cli-action-dialog'
 import { TestCopilotSnapshotCardDialog } from './preferences/test-copilot-snapshot-card-dialog'
 import { TestTokenExpirationDialog } from './preferences/test-token-expiration-dialog'
-import { enableWorktreeSupport } from '../lib/feature-flag'
 import {
   getCopilotAccountCacheKey,
   type CopilotFeature,
@@ -1134,10 +1133,6 @@ export class App extends React.Component<IAppProps, IAppState> {
   }
 
   private showWorktrees() {
-    if (!enableWorktreeSupport()) {
-      return
-    }
-
     const state = this.state.selectedState
     if (state == null || state.type !== SelectionType.Repository) {
       return
@@ -1154,10 +1149,6 @@ export class App extends React.Component<IAppProps, IAppState> {
   }
 
   private showCreateWorktree() {
-    if (!enableWorktreeSupport()) {
-      return
-    }
-
     const state = this.state.selectedState
     if (state == null || state.type !== SelectionType.Repository) {
       return
@@ -1613,6 +1604,19 @@ export class App extends React.Component<IAppProps, IAppState> {
       : this.state.selectedExternalEditor ?? undefined
   }
 
+  private getConflictsEditorLabel(repo: Repository): string | null {
+    const override = repo.customEditorOverride
+    const settings = override ?? this.state
+
+    if (settings.useSystemDefaultProgram) {
+      return SystemDefaultProgramLabel
+    }
+    if (settings.useCustomEditor && settings.customEditor) {
+      return __DARWIN__ ? 'External Editor' : 'external editor'
+    }
+    return override?.selectedExternalEditor ?? this.state.resolvedExternalEditor
+  }
+
   private openCurrentRepositoryInExternalEditor() {
     const repository = this.getRepository()
     if (!repository) {
@@ -1993,6 +1997,7 @@ export class App extends React.Component<IAppProps, IAppState> {
         return (
           <Preferences
             key="preferences"
+            commitIdentitySettings={this.state.commitIdentitySettings}
             initialSelectedTab={popup.initialSelectedTab}
             dispatcher={this.props.dispatcher}
             accounts={this.state.accounts}
@@ -2142,6 +2147,7 @@ export class App extends React.Component<IAppProps, IAppState> {
         return (
           <RepositorySettings
             key={`repository-settings-${repository.hash}`}
+            commitIdentitySettings={this.state.commitIdentitySettings}
             initialSelectedTab={popup.initialSelectedTab}
             remote={state.remote}
             dispatcher={this.props.dispatcher}
@@ -2779,6 +2785,7 @@ export class App extends React.Component<IAppProps, IAppState> {
 
         return (
           <CommitMessageDialog
+            commitIdentityMode={this.state.commitIdentitySettings.mode}
             key="commit-message"
             autocompletionProviders={autocompletionProviders}
             branch={currentBranchName}
@@ -2871,11 +2878,9 @@ export class App extends React.Component<IAppProps, IAppState> {
             openFileInExternalEditor={this.getOpenFileInExternalEditorHandler(
               popup.repository
             )}
-            resolvedExternalEditor={
-              this.state.useSystemDefaultProgram
-                ? SystemDefaultProgramLabel
-                : this.state.resolvedExternalEditor
-            }
+            resolvedExternalEditor={this.getConflictsEditorLabel(
+              popup.repository
+            )}
             openRepositoryInShell={this.openCurrentRepositoryInShell}
             wrapDiffLines={this.state.wrapDiffLines}
           />
@@ -4246,8 +4251,8 @@ export class App extends React.Component<IAppProps, IAppState> {
       groupNames: getKnownGroupNames(this.state.repositories),
       onAssignRepositoryGroupName: onAssignRepositoryGroupName,
       onViewOnGitHub: this.viewOnGitHub,
-      onCreateWorktree: enableWorktreeSupport() ? onCreateWorktree : undefined,
-      onShowWorktrees: enableWorktreeSupport() ? onShowWorktrees : undefined,
+      onCreateWorktree,
+      onShowWorktrees,
       repository: repository,
       shellLabel: this.state.useCustomShell
         ? undefined
@@ -4468,9 +4473,6 @@ export class App extends React.Component<IAppProps, IAppState> {
   }
 
   private renderWorktreeToolbarButton(): JSX.Element | null {
-    if (!enableWorktreeSupport()) {
-      return null
-    }
     if (!this.state.showWorktrees) {
       return null
     }
@@ -4632,6 +4634,7 @@ export class App extends React.Component<IAppProps, IAppState> {
     if (selectedState.type === SelectionType.Repository) {
       return (
         <RepositoryView
+          commitIdentityMode={this.state.commitIdentitySettings.mode}
           ref={this.repositoryViewRef}
           // When switching repositories we want to remount the RepositoryView
           // component to reset the scroll positions.

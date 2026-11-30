@@ -247,12 +247,18 @@
     @include ellipsis;
     flex: 1 1 auto;
     min-width: 0;
-    font-size: calc(var(--font-size) + 1px);
+    font-size: var(--font-size);
     font-weight: var(--font-weight-semibold);
 
     &.empty-summary {
       color: var(--text-secondary-color);
     }
+  }
+
+  .commitGraph-commit.merge-commit .commitGraph-summary > span:not(.conventional-commit-prefix, .conventional-commit-badge) {
+    color: var(--text-secondary-color);
+    font-style: italic;
+    font-weight: var(--font-weight-normal);
   }
 
   .commitGraph-ref-labels {
@@ -371,6 +377,7 @@
 
   .commitGraph-date {
     @include ellipsis;
+    font-size: var(--font-size-sm);
     color: var(--text-secondary-color);
     min-width: 0;
     line-height: 18px;

@@ -61,6 +61,10 @@ import { RepositoryStateCache } from '../../lib/stores/repository-state-cache'
 import { getTipSha } from '../../lib/tip'
 
 import { Account, IAccountIdentity } from '../../models/account'
+import {
+  CommitIdentityMode,
+  ICommitIdentityEdit,
+} from '../../lib/managed-commit-identity'
 import { AppMenu, ExecutableMenuItem } from '../../models/app-menu'
 import { Author, UnknownAuthor } from '../../models/author'
 import { Branch, IAheadBehind } from '../../models/branch'
@@ -264,13 +268,19 @@ export class Dispatcher {
   }
 
   /** Set and persist the preferred commit mode for this repository. */
-  public setCommitMode(repository: Repository, commitMode: CommitMode): void {
-    this.appStore._setCommitMode(repository, commitMode)
+  public setCommitMode(
+    repository: Repository,
+    commitMode: CommitMode
+  ): Promise<void> {
+    return this.appStore._setCommitMode(repository, commitMode)
   }
 
   /** Persist this repository's assisted-push opt-in, independently of manual options. */
-  public setPushAfterCommit(repository: Repository, enabled: boolean): void {
-    this.appStore._setPushAfterCommit(repository, enabled)
+  public setPushAfterCommit(
+    repository: Repository,
+    enabled: boolean
+  ): Promise<void> {
+    return this.appStore._setPushAfterCommit(repository, enabled)
   }
 
   /** Freeze first-click intent and certify Desktop selections before warning dialogs. */
@@ -319,8 +329,8 @@ export class Dispatcher {
   public updateCommitOptions(
     repository: Repository,
     options: Partial<CommitOptions>
-  ) {
-    this.appStore._updateCommitOptions(repository, options)
+  ): Promise<void> {
+    return this.appStore._updateCommitOptions(repository, options)
   }
 
   /** Load the next batch of history for the repository. */
@@ -1567,6 +1577,22 @@ export class Dispatcher {
   /** Remove the given account from the app. */
   public removeAccount(account: Account): Promise<void> {
     return this.appStore._signOutAccount(account)
+  }
+
+  /** Save Desktop's authorship mode and explicitly edited account identity fields. */
+  public updateCommitIdentitySettings(
+    mode: CommitIdentityMode,
+    edits: ReadonlyArray<ICommitIdentityEdit>
+  ): Promise<void> {
+    return this.appStore._updateCommitIdentitySettings(mode, edits)
+  }
+
+  /** Update the identity supplying this repository's future commit email. */
+  public updateCommitEmail(
+    repository: Repository,
+    email: string
+  ): Promise<void> {
+    return this.appStore._updateCommitEmail(repository, email)
   }
 
   /** Explicitly change the account assigned to a local repository. */

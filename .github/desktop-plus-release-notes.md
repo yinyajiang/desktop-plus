@@ -1,7 +1,9 @@
-Desktop Plus v3.6.12-beta2
+Desktop Plus v3.7.1
 
 Upstream:
-- [GitHub Desktop 3.6.12-beta1 release notes](https://github.com/desktop/desktop/releases/tag/release-3.6.12-beta1)
+- [GitHub Desktop 3.7.0 release notes](https://github.com/desktop/desktop/releases/tag/release-3.7.0)
+- [GitHub Desktop 3.7.1-beta1 release notes](https://github.com/desktop/desktop/releases/tag/release-3.7.1-beta1)
+- [GitHub Desktop 3.7.1 release notes](https://github.com/desktop/desktop/releases/tag/release-3.7.1)
 
 ## Changes and improvements:
 
@@ -15,6 +17,12 @@ Upstream:
 
 - Refreshed the visual design of the view-mode toggles to make them less distracting and better fit into GitHub's design system.
 
+- [#318] The commit history graph view now prioritizes commit names over dates. Thanks @3vorp!
+
+- [#319] Collapse and wrap the branch/tag list on small sidebars in the history graph view. Thanks @3vorp!
+
+- [#320] The commit history graph view now respects your choice of absolute vs relative dates.
+
 ## Fixes:
 
 - The SSH destination is separated with `--`, so a user name that starts with `-` cannot be parsed as an extra ssh option.
@@ -23,6 +31,10 @@ Upstream:
 - [#314] Fixed a visual bug that caused some rows in the Changes tab to disappear when the list shrinks while the app is not focused.
 - [#316] Fix high CPU usage when multiple app windows are open and not focused.
 - [#317] Fixed authentication issues when running `git` commands inside a Git hook script.
+- [#321] Fixed misaligned elements in the file tree view. Thanks @3vorp!
+- [#326] When the Changes tab filter box is hidden, the changes tab header is now slightly taller to make it consistent with the other tabs. Thanks @3vorp!
+- [#325] Fixed a regression that caused the "Normalize Copied Paths" setting to be ignored.
+- [#329] The "Resolve conflicts before Merge" dialog now displays the correct editor name in the "Open in..." buttons.
 
 ## Known limitations:
 
@@ -32,4 +44,4 @@ Upstream:
 
 ## Installers:
 
-Builds from this fork are for macOS and Windows.
+Builds from this fork are for macOS arm64 and Windows x64.

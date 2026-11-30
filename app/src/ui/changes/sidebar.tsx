@@ -35,8 +35,12 @@ import { Emoji } from '../../lib/emoji'
 import { FilterChangesList } from './filter-changes-list'
 import { HookProgress } from '../../lib/git'
 import { ICopilotAssistedCommitRequest } from '../../models/copilot-assisted-commit'
-import { isAssistedCommitRunBusy } from '../../models/assisted-commit-run'
+import {
+  isAssistedCommitRepositoryLocked,
+  isAssistedCommitRunBusy,
+} from '../../models/assisted-commit-run'
 import { isRepositoryAffectedByAssistedCommit } from '../../lib/git/repository-operation'
+import { CommitIdentityMode } from '../../lib/managed-commit-identity'
 
 /**
  * The timeout for the animation of the enter/leave animation for Undo.
@@ -47,6 +51,7 @@ import { isRepositoryAffectedByAssistedCommit } from '../../lib/git/repository-o
 const UndoCommitAnimationTimeout = 500
 
 interface IChangesSidebarProps {
+  readonly commitIdentityMode?: CommitIdentityMode
   readonly repository: Repository
   readonly changes: IChangesState
   readonly aheadBehind: IAheadBehind | null
@@ -260,12 +265,23 @@ export class ChangesSidebar extends React.Component<IChangesSidebarProps, {}> {
     )
   }
 
+  private get isSelectionDisabled(): boolean {
+    return (
+      this.props.isCommitting ||
+      isRepositoryAffectedByAssistedCommit(this.props.repository.path) ||
+      isAssistedCommitRepositoryLocked(this.props.changes.assistedCommit)
+    )
+  }
+
   private onIncludeChanged = (
     file:
       | WorkingDirectoryFileChange
       | ReadonlyArray<WorkingDirectoryFileChange>,
     include: boolean
   ) => {
+    if (this.isSelectionDisabled) {
+      return
+    }
     this.props.dispatcher.changeFileIncluded(
       this.props.repository,
       file,
@@ -352,6 +368,10 @@ export class ChangesSidebar extends React.Component<IChangesSidebarProps, {}> {
    * checkbox.
    */
   private onToggleInclude(row: number) {
+    if (this.isSelectionDisabled) {
+      return
+    }
+
     const workingDirectory = this.props.changes.workingDirectory
     const file = workingDirectory.files[row]
 
@@ -478,6 +498,7 @@ export class ChangesSidebar extends React.Component<IChangesSidebarProps, {}> {
     return (
       <div className="panel" role="tabpanel" aria-labelledby="changes-tab">
         <FilterChangesList
+          commitIdentityMode={this.props.commitIdentityMode}
           ref={this.changesListRef}
           dispatcher={this.props.dispatcher}
           repository={this.props.repository}

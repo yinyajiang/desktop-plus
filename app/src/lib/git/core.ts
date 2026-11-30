@@ -18,10 +18,12 @@ import { coerceToString } from './coerce-to-string'
 import { pushTerminalChunk } from './push-terminal-chunk'
 import { isSshRemotePath } from '../ssh/ssh-remote-location'
 import { IAccountIdentity } from '../../models/account'
+import { getManagedCommitEnvironment } from '../managed-commit-identity'
 import {
   getRepositoryGitReadEnvironment,
   getRepositoryGitOperationPath,
   isReadOnlyGitCommand,
+  gitCommandNeedsIdentity,
   withRepositoryGitOperation,
   withoutRepositoryGitAccess,
   verifyRepositoryGitSpawnFence,
@@ -270,7 +272,16 @@ export async function git(
     maxBuffer: options?.encoding === 'buffer' ? Infinity : kStringMaxLength,
   }
 
-  const opts = { ...defaultOptions, ...options }
+  const opts = {
+    ...defaultOptions,
+    ...options,
+    env: {
+      ...(gitCommandNeedsIdentity(args)
+        ? getManagedCommitEnvironment(path, options?.env)
+        : {}),
+      ...options?.env,
+    },
+  }
 
   // The combined contents of stdout and stderr with some light processing
   // applied to remove redundant lines caused by Git's use of `\r` to "erase"
@@ -437,7 +448,7 @@ export async function git(
         throw new GitError(gitResult, args, terminalOutput)
       },
       path,
-      options
+      opts
     )
   const operationPath = getRepositoryGitOperationPath(args, path)
   return operationPath === undefined
