@@ -5756,8 +5756,7 @@ export class AppStore extends TypedBaseStore<IAppState> {
     )
     const repository =
       repositories.find(
-        r =>
-          !isSshPathIdentity(r.path) && Path.resolve(r.path) === resolvedPath
+        r => !isSshPathIdentity(r.path) && Path.resolve(r.path) === resolvedPath
       ) ??
       repositories.find(
         r =>
