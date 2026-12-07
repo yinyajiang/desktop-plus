@@ -26,7 +26,7 @@ const SshSpawnEncodings = [
   'hex',
 ] as const
 
-export type SshSpawnEncoding = (typeof SshSpawnEncodings)[number]
+export type SshSpawnEncoding = typeof SshSpawnEncodings[number]
 
 /** Arguments the renderer asks the main process to pass to `ssh`. */
 export interface ISshSpawnRequest {
