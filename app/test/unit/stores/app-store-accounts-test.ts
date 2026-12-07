@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
 import { after, before, describe, it, mock } from 'node:test'
 import type { TestContext } from 'node:test'
-import { setImmediate } from 'node:timers/promises'
+import { setImmediate, setTimeout } from 'node:timers/promises'
 import type { AppStore } from '../../../src/lib/stores/app-store'
 import type { SignInResult } from '../../../src/lib/stores/sign-in-store'
+import type { AccountSettingsSignInKind } from '../../../src/lib/stores/sign-in-store'
+import type { AccountAPIType } from '../../../src/models/account'
 import { Account } from '../../../src/models/account'
 import { PopupType } from '../../../src/models/popup'
 import type { Popup } from '../../../src/models/popup'
@@ -161,7 +163,9 @@ describe('AppStore repository accounts', () => {
     assert.fail(`No ${type} popup`)
   }
 
-  async function waitForRepositorySnapshot(repository: Repository) {
+  async function waitForRepositorySnapshot(
+    repository: Pick<Repository, 'id' | 'path' | 'login' | 'mainWorktreePath'>
+  ) {
     for (let attempts = 0; attempts < 100; attempts++) {
       const current = appStore['repositories'].find(r => r.id === repository.id)
       if (
@@ -171,7 +175,7 @@ describe('AppStore repository accounts', () => {
       ) {
         return
       }
-      await setImmediate()
+      await setTimeout(10)
     }
     assert.fail('Repository snapshot was not published')
   }
@@ -610,6 +614,241 @@ describe('AppStore repository accounts', () => {
     )
   })
 
+  it('synchronizes external authorship after settings, profile, and repository changes', async t => {
+    const calls: string[] = []
+    const retries: Array<boolean | undefined> = []
+    const applications: Array<boolean | undefined> = []
+    t.mock.method(
+      appStore['externalAuthorship'],
+      'synchronize',
+      async (options?: {
+        readonly retry?: boolean
+        readonly applyGlobalConfig?: boolean
+      }) => {
+        calls.push(stores.accountsStore.getCommitIdentitySettings().mode)
+        retries.push(options?.retry)
+        applications.push(options?.applyGlobalConfig)
+      }
+    )
+    appStore['externalAuthorshipReady'] = true
+    t.after(() => {
+      appStore['externalAuthorshipReady'] = false
+      stores.accountsStore.updateCommitIdentitySettings('git', [], false)
+    })
+    await appStore._updateCommitIdentitySettings('desktop', [], true)
+    assert.deepEqual(calls, ['desktop'])
+    assert.deepEqual(retries, [true])
+    assert.deepEqual(applications, [true])
+    await appStore._updateCommitIdentitySettings('desktop', [], true)
+    assert.deepEqual(applications, [true, false])
+    await stores.accountsStore.addAccount(alice)
+    assert.equal(calls.length, 3)
+    assert.deepEqual(retries, [true, true, false])
+    assert.deepEqual(applications, [true, false, false])
+    const { setupEmptyRepository } = await import('../../helpers/repositories')
+    const local = await setupEmptyRepository(t)
+    const repository = await addRepository(local.path, 'alice')
+    const before = calls.length
+    await appStore._updateRepositoryAccount(repository, 'bob')
+    assert.ok(calls.length > before)
+    assert.ok(applications.slice(before).every(apply => apply === false))
+  })
+
+  for (const change of [
+    'switching to Git mode',
+    'unassigning the repository',
+  ]) {
+    it(`refreshes the author after external synchronization when ${change}`, async t => {
+      const repository = await addRepository(
+        `/external-author-order-${change}`,
+        'alice'
+      )
+      await waitForRepositorySnapshot(repository)
+      const selected = appStore['selectedRepository']
+      appStore['selectedRepository'] = repository
+      stores.accountsStore.updateCommitIdentitySettings('desktop', [], true)
+      t.after(() => {
+        appStore['selectedRepository'] = selected
+        stores.accountsStore.updateCommitIdentitySettings('git', [], false)
+      })
+      const events: string[] = []
+      let finishSynchronization = () => {}
+      const synchronization = new Promise<void>(resolve => {
+        finishSynchronization = resolve
+      })
+      let synchronizationStarted = () => {}
+      const started = new Promise<void>(resolve => {
+        synchronizationStarted = resolve
+      })
+      t.mock.method(appStore['externalAuthorship'], 'synchronize', async () => {
+        synchronizationStarted()
+        await synchronization
+        events.push('synchronized')
+      })
+      t.mock.method(
+        appStore,
+        '_refreshAuthor',
+        async (_repository: Repository) => {
+          events.push('refreshed')
+        }
+      )
+
+      const update =
+        change === 'switching to Git mode'
+          ? appStore._updateCommitIdentitySettings('git', [], true)
+          : appStore._updateRepositoryAccount(repository, null)
+      await started
+      await setImmediate()
+      finishSynchronization()
+      await update
+
+      assert.deepEqual(events, ['synchronized', 'refreshed'])
+    })
+  }
+
+  it('reports failed external synchronization without rejecting saved identity preferences or skipping author refresh', async t => {
+    const repository = await addRepository(
+      '/external-identity-failure',
+      'alice'
+    )
+    await waitForRepositorySnapshot(repository)
+    const selected = appStore['selectedRepository']
+    appStore['selectedRepository'] = repository
+    t.after(() => {
+      appStore['selectedRepository'] = selected
+      stores.accountsStore.updateCommitIdentitySettings('git', [], false)
+    })
+    const error = new Error('External config is locked')
+    const errors: Error[] = []
+    const subscription = appStore.onDidError(error => errors.push(error))
+    t.after(() => subscription.dispose())
+    const logger = t.mock.method(log, 'error')
+    const refreshed = t.mock.method(
+      appStore,
+      '_refreshAuthor',
+      async (_repository: Repository) => {}
+    )
+    t.mock.method(appStore['externalAuthorship'], 'synchronize', async () => {
+      throw error
+    })
+
+    await appStore._updateCommitIdentitySettings(
+      'desktop',
+      [{ endpoint, login: 'alice', name: 'Updated Alice' }],
+      true
+    )
+
+    assert.equal(
+      stores.accountsStore.getCommitIdentitySettings().mode,
+      'desktop'
+    )
+    assert.equal(
+      appStore.getManagedCommitIdentityForPath(repository.path)?.name,
+      'Updated Alice'
+    )
+    assert.deepEqual(
+      refreshed.mock.calls.map(call => call.arguments),
+      [[repository]]
+    )
+    assert.deepEqual(errors, [error])
+    assert.equal(logger.mock.callCount(), 1)
+
+    await appStore._updateCommitEmail(repository, 'updated@example.com')
+    assert.equal(
+      appStore.getManagedCommitIdentityForPath(repository.path)?.email,
+      'updated@example.com'
+    )
+    assert.equal(refreshed.mock.callCount(), 2)
+    assert.deepEqual(errors, [error, error])
+  })
+
+  it('reports shared synchronization failures once and completes repository account reassignment', async t => {
+    const repository = await addRepository(
+      '/external-assignment-failure',
+      'alice'
+    )
+    await waitForRepositorySnapshot(repository)
+    const selected = appStore['selectedRepository']
+    appStore['selectedRepository'] = repository
+    appStore['externalAuthorshipReady'] = true
+    t.after(() => {
+      appStore['selectedRepository'] = selected
+      appStore['externalAuthorshipReady'] = false
+    })
+    const error = new Error('External config is locked')
+    let reject = (_error: Error) => {}
+    const synchronization = new Promise<void>((_resolve, fail) => {
+      reject = fail
+    })
+    const synchronize = t.mock.method(
+      appStore['externalAuthorship'],
+      'synchronize',
+      () => synchronization
+    )
+    const errors: Error[] = []
+    const subscription = appStore.onDidError(error => errors.push(error))
+    t.after(() => subscription.dispose())
+    t.mock.method(log, 'error')
+    const refreshed = t.mock.method(
+      appStore,
+      '_refreshAuthor',
+      async (_repository: Repository) => {}
+    )
+    const reassignment = appStore._updateRepositoryAccount(repository, 'bob')
+    await waitForRepositorySnapshot({ ...repository, login: 'bob' })
+    reject(error)
+    const updated = await reassignment
+    await setImmediate()
+
+    assert.equal(updated.login, 'bob')
+    assert.equal(
+      (await stores.repositoriesStore.getAll()).find(
+        r => r.id === repository.id
+      )?.login,
+      'bob'
+    )
+    assert.equal(appStore['selectedRepository']?.id, repository.id)
+    assert.ok(
+      refreshed.mock.calls.some(call => call.arguments[0].login === 'bob')
+    )
+    assert.ok(synchronize.mock.callCount() > 1)
+    assert.deepEqual(errors, [error])
+  })
+
+  it('does not synchronize external authorship when worktrees are refreshed or added', async t => {
+    const { setupEmptyRepository } = await import('../../helpers/repositories')
+    const local = await setupEmptyRepository(t)
+    const repository = await addRepository(local.path, 'alice')
+    await waitForRepositorySnapshot(repository)
+    const synchronize = t.mock.method(
+      appStore['externalAuthorship'],
+      'synchronize',
+      async () => {}
+    )
+    appStore['externalAuthorshipReady'] = true
+    t.after(() => {
+      appStore['externalAuthorshipReady'] = false
+    })
+    await appStore['_refreshWorktrees'](repository)
+    await appStore['_refreshWorktrees'](repository)
+    const commit = await exec(
+      ['commit', '--allow-empty', '-m', 'Initial commit'],
+      local.path
+    )
+    assert.equal(commit.exitCode, 0, commit.stderr)
+    const result = await exec(
+      ['worktree', 'add', '--detach', `${local.path}/linked`, 'HEAD'],
+      local.path
+    )
+    assert.equal(result.exitCode, 0, result.stderr)
+    await appStore['_refreshWorktrees'](repository)
+    assert.equal(
+      stores.repositoryStateCache.get(repository).worktrees.length,
+      2
+    )
+    assert.equal(synchronize.mock.callCount(), 0)
+  })
+
   for (const [description, login, fetchType] of [
     ['an unassigned repository', null, 'user'],
     ['a signed-out assigned account', 'carol', 'user'],
@@ -668,4 +907,250 @@ describe('AppStore repository accounts', () => {
       )
     })
   }
+
+  describe('managing repositories after signing in from Account settings', () => {
+    function captureSignIn(t: TestContext) {
+      const signIn: { callback?: (result: SignInResult) => void } = {}
+      const begun = new Array<string>()
+      t.mock.method(
+        appStore,
+        '_beginDotComSignIn',
+        (callback: (result: SignInResult) => void) => {
+          signIn.callback = callback
+        }
+      )
+      t.mock.method(
+        appStore,
+        '_beginEnterpriseSignIn',
+        (callback: (result: SignInResult) => void) => {
+          signIn.callback = callback
+        }
+      )
+      for (const [method, provider] of [
+        ['_beginBitbucketSignIn', 'bitbucket'],
+        ['_beginGitLabSignIn', 'gitlab'],
+        ['_beginCodebergSignIn', 'codeberg'],
+        ['_beginGiteaSignIn', 'gitea'],
+      ] as const) {
+        t.mock.method(
+          appStore,
+          method,
+          (callback: (result: SignInResult) => void) => {
+            begun.push(provider)
+            signIn.callback = callback
+          }
+        )
+      }
+      t.mock.method(
+        appStore,
+        '_beginSelfHostedSignIn',
+        (apiType: string, callback: (result: SignInResult) => void) => {
+          begun.push(`self-hosted ${apiType}`)
+          signIn.callback = callback
+        }
+      )
+      return Object.assign(signIn, { begun })
+    }
+
+    async function signIn(
+      t: TestContext,
+      kind: AccountSettingsSignInKind,
+      account: Account
+    ) {
+      const captured = captureSignIn(t)
+      await appStore._showAccountSettingsSignIn(kind)
+      await nextPopup(PopupType.SignIn)
+      await stores.accountsStore.addAccount(account)
+      captured.callback?.({ kind: 'success', account })
+      // Give the asynchronous offer as long as nextPopup allows to settle.
+      for (let i = 0; i < 100; i++) {
+        await setImmediate()
+      }
+      return captured.begun
+    }
+
+    function managePopups() {
+      return popups.filter(p => p.type === PopupType.ManageAccountRepositories)
+    }
+
+    it('offers repositories on the host to a previously unknown account', async t => {
+      await addRepository('/manage-new-account', null)
+      const dave = new Account(
+        'dave',
+        endpoint,
+        'dotcom',
+        'dave-token',
+        [],
+        '',
+        4,
+        ''
+      )
+      t.after(() => stores.accountsStore.removeAccount(dave))
+
+      await signIn(t, 'dotcom', dave)
+
+      const popup = await nextPopup(PopupType.ManageAccountRepositories)
+      assert.equal(
+        popup.type === PopupType.ManageAccountRepositories &&
+          popup.account.login,
+        'dave'
+      )
+    })
+
+    it('does not offer repositories when an existing account refreshes credentials', async t => {
+      const refreshed = new Account(
+        'alice',
+        endpoint,
+        'dotcom',
+        'alice-token',
+        [],
+        '',
+        1,
+        'Alice'
+      )
+      await signIn(t, 'dotcom', refreshed)
+      assert.deepEqual(managePopups(), [])
+    })
+
+    it('does not offer repositories when the host has none', async t => {
+      const erin = new Account(
+        'erin',
+        'https://empty.example.com/api/v3',
+        'enterprise',
+        'erin-token',
+        [],
+        '',
+        5,
+        ''
+      )
+      t.after(() => stores.accountsStore.removeAccount(erin))
+      await signIn(t, 'enterprise', erin)
+      assert.deepEqual(managePopups(), [])
+    })
+
+    it('assigns selected repositories and keeps unselected associations', async () => {
+      const unassigned = await addRepository('/bulk-unassigned', null)
+      const onBob = await addRepository('/bulk-bob', 'bob')
+      const onAlice = await addRepository('/bulk-alice', 'alice')
+      const untouched = await addRepository('/bulk-untouched', 'bob')
+      const openGitStore = appStore['gitStoreCache'].get(onBob)
+
+      await appStore._updateAccountRepositories(
+        alice,
+        new Set([unassigned.id, onBob.id, onAlice.id]),
+        new Set([unassigned.id, onBob.id])
+      )
+
+      const logins = new Map(
+        (await stores.repositoriesStore.getAll()).map(r => [r.id, r.login])
+      )
+      assert.equal(logins.get(unassigned.id), 'alice')
+      assert.equal(logins.get(onBob.id), 'alice')
+      assert.equal(logins.get(onAlice.id), null)
+      assert.equal(logins.get(untouched.id), 'bob')
+      assert.equal(openGitStore.repository.login, 'alice')
+    })
+
+    it('refuses to assign repositories to a signed-out account', async () => {
+      const repository = await addRepository('/bulk-signed-out', null)
+      const ghost = new Account(
+        'ghost',
+        endpoint,
+        'dotcom',
+        'token',
+        [],
+        '',
+        9,
+        ''
+      )
+      await assert.rejects(
+        appStore._updateAccountRepositories(
+          ghost,
+          new Set([repository.id]),
+          new Set([repository.id])
+        ),
+        /@ghost is no longer signed in/
+      )
+    })
+
+    const otherProviders: ReadonlyArray<
+      readonly [AccountSettingsSignInKind, AccountAPIType, string, string]
+    > = [
+      ['bitbucket', 'bitbucket', 'https://api.bitbucket.org/2.0', 'bitbucket'],
+      ['gitlab', 'gitlab', 'https://gitlab.com/api/v4', 'gitlab'],
+      ['codeberg', 'forgejo', 'https://codeberg.org/api/v1', 'codeberg'],
+      ['gitea', 'gitea', 'https://gitea.com/api/v1', 'gitea'],
+      [
+        { selfHosted: 'gitlab' },
+        'gitlab',
+        'https://gitlab.example.com/api/v4',
+        'self-hosted gitlab',
+      ],
+      [
+        { selfHosted: 'forgejo' },
+        'forgejo',
+        'https://forge.example.com/api/v1',
+        'self-hosted forgejo',
+      ],
+      [
+        { selfHosted: 'gitea' },
+        'gitea',
+        'https://tea.example.com/api/v1',
+        'self-hosted gitea',
+      ],
+    ]
+    for (const [kind, apiType, providerEndpoint, begun] of otherProviders) {
+      it(`offers repositories to a new ${begun} account`, async t => {
+        const gh = await stores.repositoriesStore.upsertGitHubRepository(
+          providerEndpoint,
+          { ...createMockAPIRepository(), parent: undefined }
+        )
+        await stores.repositoriesStore.setGitHubRepository(
+          await stores.repositoriesStore.addRepository(
+            `/manage-new-${new URL(providerEndpoint).host}`,
+            undefined
+          ),
+          gh
+        )
+        const frank = new Account(
+          'frank',
+          providerEndpoint,
+          apiType,
+          'frank-token',
+          [],
+          '',
+          6,
+          ''
+        )
+        t.after(() => stores.accountsStore.removeAccount(frank))
+
+        assert.deepEqual(await signIn(t, kind, frank), [begun])
+
+        const popup = await nextPopup(PopupType.ManageAccountRepositories)
+        assert.equal(
+          popup.type === PopupType.ManageAccountRepositories &&
+            popup.account.endpoint,
+          providerEndpoint
+        )
+      })
+    }
+
+    it('does not offer repositories for a self-hosted host without any', async t => {
+      const grace = new Account(
+        'grace',
+        'https://git.example.com/api/v4',
+        'gitlab',
+        'grace-token',
+        [],
+        '',
+        7,
+        ''
+      )
+      t.after(() => stores.accountsStore.removeAccount(grace))
+      assert.deepEqual(await signIn(t, { selfHosted: 'gitlab' }, grace), [
+        'self-hosted gitlab',
+      ])
+      assert.deepEqual(managePopups(), [])
+    })
+  })
 })

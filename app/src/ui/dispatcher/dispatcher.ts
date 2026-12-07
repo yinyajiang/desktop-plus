@@ -145,7 +145,10 @@ import { ValidNotificationPullRequestReviewState } from '../../lib/valid-notific
 import { UnreachableCommitsTab } from '../history/unreachable-commits-dialog'
 import { sendNonFatalException } from '../../lib/helpers/non-fatal-exception'
 import { SignInResult } from '../../lib/stores/sign-in-store'
-import { SelfHostedApiType } from '../../lib/stores/sign-in-store'
+import {
+  AccountSettingsSignInKind,
+  SelfHostedApiType,
+} from '../../lib/stores/sign-in-store'
 import { ICustomIntegration } from '../../lib/custom-integration'
 import { isAbsolute } from 'path'
 import { CLIAction } from '../../lib/cli-action'
@@ -1114,6 +1117,19 @@ export class Dispatcher {
     )
   }
 
+  /** Update the custom icon and icon color of the repository (null for the defaults). */
+  public updateRepositoryIconAppearance(
+    repository: Repository,
+    icon: string | null,
+    iconColor: string | null
+  ): Promise<void> {
+    return this.appStore._updateRepositoryIconAppearance(
+      repository,
+      icon,
+      iconColor
+    )
+  }
+
   /** Rename the branch to a new name. */
   public renameBranch(
     repository: Repository,
@@ -1582,9 +1598,14 @@ export class Dispatcher {
   /** Save Desktop's authorship mode and explicitly edited account identity fields. */
   public updateCommitIdentitySettings(
     mode: CommitIdentityMode,
-    edits: ReadonlyArray<ICommitIdentityEdit>
+    edits: ReadonlyArray<ICommitIdentityEdit>,
+    manageExternalApplications?: boolean
   ): Promise<void> {
-    return this.appStore._updateCommitIdentitySettings(mode, edits)
+    return this.appStore._updateCommitIdentitySettings(
+      mode,
+      edits,
+      manageExternalApplications
+    )
   }
 
   /** Update the identity supplying this repository's future commit email. */
@@ -1595,9 +1616,44 @@ export class Dispatcher {
     return this.appStore._updateCommitEmail(repository, email)
   }
 
-  /** Explicitly change the account assigned to a local repository. */
-  public updateRepositoryAccount(repository: Repository, login: string | null) {
-    return this.appStore._updateRepositoryAccount(repository, login)
+  /**
+   * Explicitly change the account assigned to a local repository.
+   *
+   * @param endpoint The endpoint of the account to assign. Required when
+   *                 assigning an account to a repository without a GitHub
+   *                 repository, and ignored otherwise.
+   */
+  public updateRepositoryAccount(
+    repository: Repository,
+    login: string | null,
+    endpoint?: string
+  ) {
+    return this.appStore._updateRepositoryAccount(repository, login, endpoint)
+  }
+
+  /** Show the dialog for assigning repositories to the account. */
+  public showManageAccountRepositories(account: Account) {
+    return this.appStore._showManageAccountRepositories(account)
+  }
+
+  /**
+   * Begin a sign-in from Account settings, offering to assign repositories
+   * when it adds a previously unknown account.
+   */
+  public showAccountSettingsSignIn(kind: AccountSettingsSignInKind) {
+    return this.appStore._showAccountSettingsSignIn(kind)
+  }
+
+  /**
+   * Assign the selected repositories to the account, clearing the assignment
+   * of shown repositories that were assigned to it but aren't selected.
+   */
+  public updateAccountRepositories(
+    account: Account,
+    shown: ReadonlySet<number>,
+    selected: ReadonlySet<number>
+  ) {
+    return this.appStore._updateAccountRepositories(account, shown, selected)
   }
 
   /** Resolve an account, prompting only for a user-initiated operation. */

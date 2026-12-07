@@ -30,7 +30,13 @@ import {
   gitAuthorNameIsValid,
   InvalidGitAuthorNameMessage,
 } from '../lib/identifier-rules'
-import { Account, isSameAccount } from '../../models/account'
+import {
+  Account,
+  IAccountIdentity,
+  getAccountKey,
+  getFriendlyEndpoint,
+  isSameAccount,
+} from '../../models/account'
 import { Octicon } from '../octicons'
 import * as octicons from '../octicons/octicons.generated'
 import { Integrations } from './integrations'
@@ -43,6 +49,7 @@ import { UpdateBranchStrategy } from '../../lib/update-branch-strategy'
 import { EditorOverride } from '../../models/editor-override'
 import { Select } from '../lib/select'
 import { ICommitIdentitySettings } from '../../lib/managed-commit-identity'
+import { Appearance } from './appearance'
 
 interface IRepositorySettingsProps {
   readonly commitIdentitySettings?: ICommitIdentitySettings
@@ -60,6 +67,7 @@ export enum RepositorySettingsTab {
   IgnoredFiles,
   GitConfig,
   Integrations,
+  Appearance,
   ForkSettings,
 }
 
@@ -91,7 +99,14 @@ interface IRepositorySettingsState {
   readonly useCustomEditor: boolean
   readonly customEditor: ICustomIntegration
   readonly useSystemDefaultProgram: boolean
-  readonly selectedLogin?: string | null
+  /**
+   * The account chosen for the repository, null for none, or undefined while
+   * the assignment is unchanged.
+   */
+  readonly selectedIdentity?: IAccountIdentity | null
+  readonly alias: string
+  readonly iconColor: string | null
+  readonly icon: string | null
 }
 
 export class RepositorySettings extends React.Component<
@@ -135,6 +150,9 @@ export class RepositorySettings extends React.Component<
       },
       useSystemDefaultProgram:
         props.repository.customEditorOverride?.useSystemDefaultProgram ?? false,
+      alias: props.repository.alias ?? '',
+      iconColor: props.repository.iconColor,
+      icon: props.repository.icon,
     }
   }
 
@@ -257,6 +275,10 @@ export class RepositorySettings extends React.Component<
               <Octicon className="icon" symbol={octicons.person} />
               Integrations
             </span>
+            <span>
+              <Octicon className="icon" symbol={octicons.paintbrush} />
+              Appearance
+            </span>
             {showForkSettings && (
               <span>
                 <Octicon className="icon" symbol={octicons.repoForked} />
@@ -325,19 +347,18 @@ export class RepositorySettings extends React.Component<
       }
 
       case RepositorySettingsTab.GitConfig: {
-        const endpoint = this.props.repository.gitHubRepository?.endpoint
-        const login = this.selectedLogin
+        const selected = this.selectedIdentity
         const identity =
-          endpoint === undefined || login === null
+          selected === null
             ? undefined
             : this.props.commitIdentitySettings?.identities.find(i =>
-                isSameAccount(i, { endpoint, login })
+                isSameAccount(i, selected)
               )
         return (
           <GitConfig
             managedCommitIdentityEnabled={this.usesManagedCommitIdentity}
             managedCommitIdentity={identity}
-            account={this.selectedAccount}
+            account={this.gitConfigAccount}
             gitConfigLocation={this.state.gitConfigLocation}
             updateBranchStrategy={this.state.updateBranchStrategy}
             onGitConfigLocationChanged={this.onGitConfigLocationChanged}
@@ -376,66 +397,128 @@ export class RepositorySettings extends React.Component<
         )
       }
 
+      case RepositorySettingsTab.Appearance: {
+        return (
+          <Appearance
+            repository={this.props.repository}
+            alias={this.state.alias}
+            iconColor={this.state.iconColor}
+            icon={this.state.icon}
+            onAliasChanged={this.onAliasChanged}
+            onIconColorChanged={this.onIconColorChanged}
+            onIconChanged={this.onIconChanged}
+          />
+        )
+      }
+
       default:
         return assertNever(tab, `Unknown tab type: ${tab}`)
     }
   }
 
-  private get selectedLogin() {
-    return this.state.selectedLogin === undefined
-      ? this.props.repository.login
-      : this.state.selectedLogin
+  private get selectedIdentity(): IAccountIdentity | null {
+    return this.state.selectedIdentity === undefined
+      ? getRepositoryAccountIdentity(this.props.repository)
+      : this.state.selectedIdentity
   }
 
   private get usesManagedCommitIdentity() {
     return (
       this.props.commitIdentitySettings?.mode === 'desktop' &&
-      this.props.repository.gitHubRepository !== null &&
-      this.selectedLogin !== null
+      this.selectedIdentity !== null
     )
   }
 
   private get selectedAccount() {
-    const endpoint = this.props.repository.gitHubRepository?.endpoint
-    const login = this.selectedLogin
-    return endpoint === undefined
+    const identity = this.selectedIdentity
+    return identity === null
+      ? null
+      : this.props.accounts.find(a => isSameAccount(a, identity)) ?? null
+  }
+
+  /**
+   * The account whose emails Git config suggests: the selected account, or
+   * the default account for an unassigned repository without a GitHub
+   * repository.
+   */
+  private get gitConfigAccount() {
+    return this.selectedIdentity === null &&
+      this.props.repository.gitHubRepository === null
       ? this.props.repositoryAccount
-      : this.props.accounts.find(
-          a => login !== null && isSameAccount(a, { endpoint, login })
-        ) ?? null
+      : this.selectedAccount
+  }
+
+  /**
+   * The accounts the repository can be assigned to: those on its GitHub
+   * repository's host, or any account when it has no GitHub repository.
+   */
+  private get eligibleAccounts() {
+    const endpoint = this.props.repository.gitHubRepository?.endpoint
+    return endpoint === undefined
+      ? this.props.accounts
+      : this.props.accounts.filter(a => a.endpoint === endpoint)
+  }
+
+  /**
+   * The select option value for an account: its login for a GitHub
+   * repository, whose host is implied, or its key otherwise.
+   */
+  private getAccountOptionValue(identity: IAccountIdentity) {
+    return this.props.repository.gitHubRepository === null
+      ? getAccountKey(identity)
+      : identity.login
+  }
+
+  /** Label an account, including its host for repositories without one. */
+  private getAccountLabel(identity: IAccountIdentity) {
+    return this.props.repository.gitHubRepository === null
+      ? `@${identity.login} (${getFriendlyEndpoint(identity.endpoint)})`
+      : `@${identity.login}`
   }
 
   private renderAccount() {
-    const endpoint = this.props.repository.gitHubRepository?.endpoint
-    if (endpoint === undefined) {
+    const identity = this.selectedIdentity
+    const signedOut = identity !== null && this.selectedAccount === null
+
+    if (
+      this.props.repository.gitHubRepository === null &&
+      identity === null &&
+      this.eligibleAccounts.length === 0
+    ) {
       return null
     }
-
-    const accounts = this.props.accounts.filter(a => a.endpoint === endpoint)
-    const login = this.selectedLogin
-    const signedOut = login !== null && this.selectedAccount === null
 
     return (
       <div className="repository-account">
         <Select
           label="Account"
-          value={this.selectedAccount?.login ?? login ?? ''}
+          value={
+            identity === null
+              ? ''
+              : this.getAccountOptionValue(this.selectedAccount ?? identity)
+          }
           onChange={this.onAccountChanged}
         >
           <option value="">None (unassigned)</option>
-          {signedOut && (
-            <option value={login ?? ''} disabled={true}>
-              @{login} (signed out)
+          {identity !== null && signedOut && (
+            <option
+              value={this.getAccountOptionValue(identity)}
+              disabled={true}
+            >
+              {this.getAccountLabel(identity)} (signed out)
             </option>
           )}
-          {accounts.map(account => (
-            <option key={account.login} value={account.login}>
-              @{account.login}
+          {this.eligibleAccounts.map(account => (
+            <option
+              key={getAccountKey(account)}
+              value={this.getAccountOptionValue(account)}
+            >
+              {this.getAccountLabel(account)}
             </option>
           ))}
         </Select>
         <p className="repository-account-description">
-          The account used for GitHub API requests and HTTPS authentication.
+          The account used for API requests and HTTPS authentication.
           {this.props.commitIdentitySettings?.mode === 'desktop'
             ? ' This also selects the commit identity used by GitHub Desktop.'
             : ' This does not change your Git author name or email.'}
@@ -445,7 +528,11 @@ export class RepositorySettings extends React.Component<
   }
 
   private onAccountChanged = (event: React.FormEvent<HTMLSelectElement>) => {
-    this.setState({ selectedLogin: event.currentTarget.value || null })
+    const { value } = event.currentTarget
+    const account = this.eligibleAccounts.find(
+      a => this.getAccountOptionValue(a) === value
+    )
+    this.setState({ selectedIdentity: account ?? null })
   }
 
   private onPublish = () => {
@@ -466,16 +553,26 @@ export class RepositorySettings extends React.Component<
     // URL must refresh the GitHub association for the replacement.
     let repository = this.props.repository
 
+    const { selectedIdentity } = this.state
     if (
-      repository.gitHubRepository !== null &&
-      this.state.selectedLogin !== undefined &&
-      this.state.selectedLogin !== repository.login
+      selectedIdentity !== undefined &&
+      !isSameAccountOrNone(
+        selectedIdentity,
+        getRepositoryAccountIdentity(repository)
+      )
     ) {
       try {
-        repository = await this.props.dispatcher.updateRepositoryAccount(
-          repository,
-          this.state.selectedLogin
-        )
+        repository =
+          repository.gitHubRepository === null && selectedIdentity !== null
+            ? await this.props.dispatcher.updateRepositoryAccount(
+                repository,
+                selectedIdentity.login,
+                selectedIdentity.endpoint
+              )
+            : await this.props.dispatcher.updateRepositoryAccount(
+                repository,
+                selectedIdentity?.login ?? null
+              )
         this.props.dispatcher.incrementMetric(
           'repositoryAccountChangedFromSettingsCount'
         )
@@ -629,6 +726,38 @@ export class RepositorySettings extends React.Component<
       )
     }
 
+    if (this.state.alias !== (repository.alias ?? '')) {
+      try {
+        await this.props.dispatcher.changeRepositoryAlias(
+          repository,
+          this.state.alias.trim() || null
+        )
+      } catch (e) {
+        log.error(
+          `RepositorySettings: unable to change alias at ${this.props.repository.path}`,
+          e
+        )
+        errors.push(`Failed changing the repository alias: ${e}`)
+      }
+    }
+
+    const { icon, iconColor } = this.state
+    if (iconColor !== repository.iconColor || icon !== repository.icon) {
+      try {
+        await this.props.dispatcher.updateRepositoryIconAppearance(
+          repository,
+          icon,
+          iconColor
+        )
+      } catch (e) {
+        log.error(
+          `RepositorySettings: unable to change icon appearance at ${this.props.repository.path}`,
+          e
+        )
+        errors.push(`Failed changing the repository icon: ${e}`)
+      }
+    }
+
     if (!errors.length) {
       this.props.onDismissed()
     } else {
@@ -713,6 +842,18 @@ export class RepositorySettings extends React.Component<
   ) => {
     this.setState({ useSystemDefaultProgram })
   }
+
+  private onAliasChanged = (alias: string) => {
+    this.setState({ alias })
+  }
+
+  private onIconColorChanged = (iconColor: string | null) => {
+    this.setState({ iconColor })
+  }
+
+  private onIconChanged = (icon: string | null) => {
+    this.setState({ icon })
+  }
 }
 
 function hasEditorOverrideChanged(
@@ -731,4 +872,12 @@ function hasEditorOverrideChanged(
     (previous.useSystemDefaultProgram ?? false) !==
       (next.useSystemDefaultProgram ?? false)
   )
+}
+
+/** Whether both identities are the same account, or both are none. */
+function isSameAccountOrNone(
+  a: IAccountIdentity | null,
+  b: IAccountIdentity | null
+) {
+  return a === null || b === null ? a === b : isSameAccount(a, b)
 }

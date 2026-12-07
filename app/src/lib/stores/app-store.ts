@@ -2,6 +2,7 @@ import { storePushAfterCommit } from './helpers/commit-push-storage'
 import { verifyRepositoryGitSpawnFence } from '../git/repository-operation'
 import { AssistedCommitCoordinator } from '../assisted-commit/coordinator'
 import { recordAssistedCommitMetric } from '../assisted-commit/metrics'
+import { createExternalAuthorshipManager } from '../external-authorship'
 import { getStatus } from '../git/status'
 import * as Path from 'path'
 import {
@@ -38,6 +39,7 @@ import {
 } from '../../models/editor-override'
 import { stageResolvedConflictFiles } from '../git/stage'
 import {
+  AccountSettingsSignInKind,
   AccountsStore,
   CloningRepositoriesStore,
   CopilotStore,
@@ -387,6 +389,11 @@ import {
   getAssignmentOutcome,
   isMultiAccountEndpoint,
 } from '../stats/multi-account-stats'
+import {
+  getAccountRepositoryChanges,
+  getRepositoriesForAccountHost,
+  isPreviouslyUnknownAccount,
+} from '../account-repositories'
 import { hasShownWelcomeFlow, markWelcomeFlowComplete } from '../welcome'
 import { WindowState } from '../window-state'
 import { TypedBaseStore } from './base-store'
@@ -786,6 +793,18 @@ const showViewModeSwitchesDefault = true
 export class AppStore extends TypedBaseStore<IAppState> {
   private readonly gitStoreCache: GitStoreCache
   private readonly assistedCommits: AssistedCommitCoordinator
+  private externalAuthorshipReady = false
+  private readonly externalAuthorship = createExternalAuthorshipManager(
+    localStorage,
+    () => ({
+      settings: this.accountsStore.getCommitIdentitySettings(),
+      repositories: this.repositories,
+    })
+  )
+  private readonly externalAuthorshipUpdates = new WeakMap<
+    Promise<void>,
+    Promise<void>
+  >()
 
   private accounts: ReadonlyArray<Account> = new Array<Account>()
   private repositories: ReadonlyArray<Repository> = new Array<Repository>()
@@ -1369,6 +1388,7 @@ export class AppStore extends TypedBaseStore<IAppState> {
       updateAccounts(endpointTokens)
 
       this.refreshSelectedRepositoryAfterAccountChange()
+      this.requestExternalAuthorshipUpdate()
 
       this.emitUpdate()
     })
@@ -3338,6 +3358,8 @@ export class AppStore extends TypedBaseStore<IAppState> {
 
     this.accounts = accounts
     this.setRepositories(repositories)
+    this.externalAuthorshipReady = true
+    this.requestExternalAuthorshipUpdate()
     this.statsStore.setUsesShortLivedToken(
       accounts.some(account => this.accountsStore.isRefreshable(account))
     )
@@ -5790,9 +5812,20 @@ export class AppStore extends TypedBaseStore<IAppState> {
   /** This shouldn't be called directly. See 'Dispatcher'. */
   public async _updateCommitIdentitySettings(
     mode: CommitIdentityMode,
-    edits: ReadonlyArray<ICommitIdentityEdit>
+    edits: ReadonlyArray<ICommitIdentityEdit>,
+    manageExternalApplications?: boolean
   ): Promise<void> {
-    this.accountsStore.updateCommitIdentitySettings(mode, edits)
+    const previous = this.accountsStore.getCommitIdentitySettings()
+    this.accountsStore.updateCommitIdentitySettings(
+      mode,
+      edits,
+      manageExternalApplications
+    )
+    await this.synchronizeExternalAuthorship({
+      applyGlobalConfig:
+        JSON.stringify(previous) !==
+        JSON.stringify(this.accountsStore.getCommitIdentitySettings()),
+    })
     if (this.selectedRepository instanceof Repository) {
       await this._refreshAuthor(this.selectedRepository)
     }
@@ -5811,6 +5844,9 @@ export class AppStore extends TypedBaseStore<IAppState> {
       this.accountsStore.updateCommitIdentitySettings('desktop', [
         { endpoint: identity.endpoint, login: identity.login, email },
       ])
+      await this.synchronizeExternalAuthorship({
+        applyGlobalConfig: identity.email !== email,
+      })
     }
     await this._refreshAuthor(repository)
   }
@@ -6801,6 +6837,39 @@ export class AppStore extends TypedBaseStore<IAppState> {
     for (const repository of repositories) {
       this.adoptRepository(repository)
     }
+    this.requestExternalAuthorshipUpdate()
+  }
+
+  private requestExternalAuthorshipUpdate() {
+    if (!this.externalAuthorshipReady) {
+      return
+    }
+    void this.synchronizeExternalAuthorship({ retry: false })
+  }
+
+  private synchronizeExternalAuthorship({
+    retry = true,
+    applyGlobalConfig = false,
+  }: {
+    readonly retry?: boolean
+    readonly applyGlobalConfig?: boolean
+  } = {}): Promise<void> {
+    const update = this.externalAuthorship.synchronize({
+      retry,
+      applyGlobalConfig,
+    })
+    const existing = this.externalAuthorshipUpdates.get(update)
+    if (existing !== undefined) {
+      return existing
+    }
+    // Background publications and explicit saves can share one reconciliation.
+    // Report its failure once, without rejecting an already-persisted edit.
+    const handled = update.catch(error => {
+      log.error('Unable to synchronize external Git authorship', error)
+      this.emitError(error)
+    })
+    this.externalAuthorshipUpdates.set(update, handled)
+    return handled
   }
 
   /**
@@ -7346,6 +7415,19 @@ export class AppStore extends TypedBaseStore<IAppState> {
     await this.repositoriesStore.updateRepositoryEditorOverride(
       repository,
       customEditorOverride
+    )
+  }
+
+  /** This shouldn't be called directly. See `Dispatcher`. */
+  public async _updateRepositoryIconAppearance(
+    repository: Repository,
+    icon: string | null,
+    iconColor: string | null
+  ): Promise<void> {
+    await this.repositoriesStore.updateRepositoryIconAppearance(
+      repository,
+      icon,
+      iconColor
     )
   }
 
@@ -11496,10 +11578,19 @@ export class AppStore extends TypedBaseStore<IAppState> {
     this.signInStore.beginSignInForAccount(endpoint, login, resultCallback)
   }
 
-  /** This shouldn't be called directly. See 'Dispatcher'. */
+  /**
+   * Assign an account to a repository, or clear its assignment.
+   *
+   * @param endpoint The endpoint of the account to assign. Required when
+   *                 assigning an account to a repository without a GitHub
+   *                 repository, and ignored otherwise.
+   *
+   * This shouldn't be called directly. See 'Dispatcher'.
+   */
   public async _updateRepositoryAccount(
     repository: Repository,
-    login: string | null
+    login: string | null,
+    endpoint?: string
   ): Promise<Repository> {
     const current = (await this.repositoriesStore.getAll()).find(
       r => r.id === repository.id
@@ -11513,24 +11604,26 @@ export class AppStore extends TypedBaseStore<IAppState> {
         'The repository changed while choosing its account. Please try again.'
       )
     }
-    const { gitHubRepository } = current
+    const accountEndpoint = current.gitHubRepository?.endpoint ?? endpoint
     if (
       login !== null &&
-      !this.accounts.some(
-        a =>
-          gitHubRepository !== null &&
-          isSameAccount(a, { endpoint: gitHubRepository.endpoint, login })
-      )
+      (accountEndpoint === undefined ||
+        !this.accounts.some(a =>
+          isSameAccount(a, { endpoint: accountEndpoint, login })
+        ))
     ) {
       throw new Error('The selected repository account is not signed in.')
     }
     const updated = await this.repositoriesStore.updateRepositoryAccount(
       current,
-      login
+      login,
+      accountEndpoint
     )
     this.adoptRepository(updated)
     this.setRepositories(await this.repositoriesStore.getAll())
+    const synchronization = this.synchronizeExternalAuthorship()
     this.updateRepositorySelectionAfterRepositoriesChanged()
+    await synchronization
     if (this.isSelectedRepository(updated)) {
       await this._refreshAuthor(updated)
     }
@@ -11538,7 +11631,95 @@ export class AppStore extends TypedBaseStore<IAppState> {
     return updated
   }
 
-  /** Show account choices in order, since only one account dialog can be open. */
+  /** This shouldn't be called directly. See 'Dispatcher'. */
+  public async _showManageAccountRepositories(account: Account) {
+    await this._showPopup({
+      type: PopupType.ManageAccountRepositories,
+      account,
+    })
+  }
+
+  /**
+   * Begin a sign-in started from Account settings.
+   *
+   * When it adds a previously unknown account whose host has tracked
+   * repositories, offer to assign repositories to it. Signing in again to an
+   * existing account only refreshes its credentials and offers nothing.
+   *
+   * This shouldn't be called directly. See 'Dispatcher'.
+   */
+  public async _showAccountSettingsSignIn(
+    kind: AccountSettingsSignInKind
+  ): Promise<void> {
+    const previous = await this.accountsStore.getAll()
+    const onResult = (result: SignInResult) => {
+      if (
+        result.kind !== 'success' ||
+        !isPreviouslyUnknownAccount(previous, result.account)
+      ) {
+        return
+      }
+      this.offerToManageNewAccountRepositories(result.account).catch(e =>
+        log.error('Unable to offer repositories for a new account', e)
+      )
+    }
+    if (kind === 'dotcom') {
+      this._beginDotComSignIn(onResult)
+    } else if (kind === 'bitbucket') {
+      this._beginBitbucketSignIn(onResult)
+    } else if (kind === 'gitlab') {
+      this._beginGitLabSignIn(onResult)
+    } else if (kind === 'codeberg') {
+      this._beginCodebergSignIn(onResult)
+    } else if (kind === 'gitea') {
+      this._beginGiteaSignIn(onResult)
+    } else if (typeof kind === 'object') {
+      this._beginSelfHostedSignIn(kind.selfHosted, onResult)
+    } else {
+      this._beginEnterpriseSignIn(onResult)
+    }
+    await this._showPopup({ type: PopupType.SignIn })
+  }
+
+  private async offerToManageNewAccountRepositories(account: Account) {
+    const repositories = await this.repositoriesStore.getAll()
+    if (getRepositoriesForAccountHost(repositories, account).length > 0) {
+      this._closePopup(PopupType.SignIn)
+      await this._showManageAccountRepositories(account)
+    }
+  }
+
+  /**
+   * Assign the selected repositories to the account and clear the
+   * assignment of shown repositories that were assigned to it but are no
+   * longer selected. Other repositories keep their assignment.
+   *
+   * This shouldn't be called directly. See 'Dispatcher'.
+   */
+  public async _updateAccountRepositories(
+    account: Account,
+    shown: ReadonlySet<number>,
+    selected: ReadonlySet<number>
+  ): Promise<void> {
+    const accounts = await this.accountsStore.getAll()
+    if (!accounts.some(a => isSameAccount(a, account))) {
+      throw new Error(
+        `@${account.login} is no longer signed in. Sign in again to assign repositories to it.`
+      )
+    }
+    const current = (await this.repositoriesStore.getAll()).filter(r =>
+      shown.has(r.id)
+    )
+    const changes = getAccountRepositoryChanges(current, account, selected)
+    if (changes.length === 0) {
+      return
+    }
+    await this.repositoriesStore.updateRepositoryAccounts(changes)
+    this.setRepositories(await this.repositoriesStore.getAll())
+    this.updateRepositorySelectionAfterRepositoriesChanged()
+    this.emitUpdate()
+  }
+
   public async _chooseRepositoryAccount(
     repository: RepositoryWithGitHubRepository,
     accounts?: ReadonlyArray<Account>
@@ -12162,8 +12343,9 @@ export class AppStore extends TypedBaseStore<IAppState> {
     // If we don't have a user association, it might be because we haven't yet
     // tried to associate the repository with a GitHub repository, or that
     // association is out of date. So try again before we bail on providing an
-    // authenticating user.
-    if (!account) {
+    // authenticating user. A repository without a GitHub repository may still
+    // have an assigned account, and may have gained a remote since.
+    if (!account || updatedRepository.gitHubRepository === null) {
       updatedRepository = await this.repositoryWithRefreshedGitHubRepository(
         repository
       )

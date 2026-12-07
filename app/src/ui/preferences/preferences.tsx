@@ -159,6 +159,7 @@ interface IPreferencesProps {
 
 interface IPreferencesState {
   readonly commitIdentityMode: CommitIdentityMode
+  readonly manageExternalApplications: boolean
   readonly commitIdentityEdits: ReadonlyArray<ICommitIdentityEdit>
   readonly selectedIndex: PreferencesTab
   readonly committerName: string
@@ -269,6 +270,8 @@ export class Preferences extends React.Component<
 
     this.state = {
       commitIdentityMode: props.commitIdentitySettings.mode,
+      manageExternalApplications:
+        props.commitIdentitySettings.manageExternalApplications ?? false,
       commitIdentityEdits: [],
       selectedIndex: this.props.initialSelectedTab || PreferencesTab.Accounts,
       committerName: '',
@@ -571,37 +574,41 @@ export class Preferences extends React.Component<
 
   private onDotComSignIn = () => {
     this.props.onDismissed()
-    this.props.dispatcher.showDotComSignInDialog()
+    this.props.dispatcher.showAccountSettingsSignIn('dotcom')
   }
 
   private onEnterpriseSignIn = () => {
     this.props.onDismissed()
-    this.props.dispatcher.showEnterpriseSignInDialog()
+    this.props.dispatcher.showAccountSettingsSignIn('enterprise')
+  }
+
+  private onManageRepositories = (account: Account) => {
+    this.props.dispatcher.showManageAccountRepositories(account)
   }
 
   private onBitbucketSignIn = () => {
     this.props.onDismissed()
-    this.props.dispatcher.showBitbucketSignInDialog()
+    this.props.dispatcher.showAccountSettingsSignIn('bitbucket')
   }
 
   private onGitLabSignIn = () => {
     this.props.onDismissed()
-    this.props.dispatcher.showGitLabSignInDialog()
+    this.props.dispatcher.showAccountSettingsSignIn('gitlab')
   }
 
   private onCodebergSignIn = () => {
     this.props.onDismissed()
-    this.props.dispatcher.showCodebergSignInDialog()
+    this.props.dispatcher.showAccountSettingsSignIn('codeberg')
   }
 
   private onGiteaSignIn = () => {
     this.props.onDismissed()
-    this.props.dispatcher.showGiteaSignInDialog()
+    this.props.dispatcher.showAccountSettingsSignIn('gitea')
   }
 
   private onSelfHostedSignIn = (apiType: SelfHostedApiType) => {
     this.props.onDismissed()
-    this.props.dispatcher.showSelfHostedSignInDialog(apiType)
+    this.props.dispatcher.showAccountSettingsSignIn({ selfHosted: apiType })
   }
 
   private onCopilotSignIn = () => {
@@ -668,6 +675,7 @@ export class Preferences extends React.Component<
             onGiteaSignIn={this.onGiteaSignIn}
             onSelfHostedSignIn={this.onSelfHostedSignIn}
             onLogout={this.onLogout}
+            onManageRepositories={this.onManageRepositories}
           />
         )
         break
@@ -749,6 +757,10 @@ export class Preferences extends React.Component<
             {error}
             <Git
               commitIdentityMode={this.state.commitIdentityMode}
+              manageExternalApplications={this.state.manageExternalApplications}
+              onManageExternalApplicationsChanged={
+                this.onManageExternalApplicationsChanged
+              }
               managedIdentities={this.getManagedIdentities()}
               onCommitIdentityModeChanged={this.onCommitIdentityModeChanged}
               onManagedIdentityChanged={this.onManagedIdentityChanged}
@@ -1275,6 +1287,12 @@ export class Preferences extends React.Component<
     this.setState({ commitIdentityMode })
   }
 
+  private onManageExternalApplicationsChanged = (
+    manageExternalApplications: boolean
+  ) => {
+    this.setState({ manageExternalApplications })
+  }
+
   private getManagedIdentities() {
     return this.props.commitIdentitySettings.identities.map(identity => {
       const edit = this.state.commitIdentityEdits.find(e =>
@@ -1347,7 +1365,8 @@ export class Preferences extends React.Component<
         this.state.commitIdentityMode,
         this.state.commitIdentityMode === 'desktop'
           ? this.state.commitIdentityEdits
-          : []
+          : [],
+        this.state.manageExternalApplications
       )
 
       if (this.props.repository !== null && shouldRefreshAuthor) {
