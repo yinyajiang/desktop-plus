@@ -4,6 +4,7 @@ import { mkdir } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join, posix } from 'path'
 import { withSshAskpassEnv } from '../trampoline/trampoline-environment'
+import { sshFailureMessage } from './ssh-failure-message'
 import { findSystemSsh } from './find-system-ssh'
 import { deleteMostRecentSSHCredential } from './ssh-credential-storage'
 import {
@@ -82,6 +83,7 @@ interface ISshCommandResult {
 let controlMasterUnsupported = process.platform === 'win32'
 
 export { findSystemSsh }
+export { sshFailureMessage } from './ssh-failure-message'
 
 export async function testSshConnection(
   location: ISshRemoteLocation
@@ -585,7 +587,17 @@ async function runSsh(
   options: ISshGitExecutionOptions
 ): Promise<ISshCommandResult> {
   const args = [...buildSshArgs(location, controlPath), remoteCommand]
-  return spawnSsh(findSystemSsh(), args, askpassEnv, options)
+  try {
+    // The renderer helper is a nested bundle macOS will not grant Local
+    // Network access. Spawn from the main process, which is the app itself.
+    if (process.type === 'renderer') {
+      const { spawnSshInMainProcess } = await import('./ssh-main-spawn')
+      return await spawnSshInMainProcess(args, askpassEnv, options)
+    }
+    return await spawnSsh(findSystemSsh(), args, askpassEnv, options)
+  } catch (error) {
+    throw asSshSpawnError(error)
+  }
 }
 
 function spawnSsh(
@@ -767,34 +779,4 @@ function asSshSpawnError(error: unknown): Error {
   return error instanceof Error
     ? error
     : new SshRemoteError('Failed to start ssh')
-}
-
-export function sshFailureMessage(stderr: string, exitCode: number): string {
-  const text = stderr.trim()
-  if (/Could not resolve hostname/i.test(text)) {
-    return 'Could not resolve the host. Check the hostname and your network connection.'
-  }
-  if (/Connection refused/i.test(text)) {
-    return 'The host refused the connection. Check the address and port.'
-  }
-  if (/Connection timed out|Operation timed out/i.test(text)) {
-    return 'Timed out connecting to the host.'
-  }
-  if (/Permission denied|Authentication failed/i.test(text)) {
-    return 'SSH authentication failed. Check the user, identity file, and that ssh-agent has the right key.'
-  }
-  if (/Host key verification failed/i.test(text)) {
-    return 'Host key verification failed. The server key was rejected or does not match known_hosts.'
-  }
-  if (/not a git repository/i.test(text)) {
-    return 'This directory does not appear to be a Git repository.'
-  }
-  if (/dubious ownership/i.test(text)) {
-    return 'Git on the remote host rejected this repository because of dubious ownership.'
-  }
-  if (text.length > 0) {
-    return text.split('\n').slice(-8).join('\n')
-  }
-
-  return `SSH exited with code ${exitCode}.`
 }

@@ -19,5 +19,7 @@
 	<string>icon-logo</string>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>Desktop Plus uses Apple Events to implement integration features with external editors.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Desktop Plus uses the local network to open Git repositories over SSH.</string>
 </dict>
 </plist>

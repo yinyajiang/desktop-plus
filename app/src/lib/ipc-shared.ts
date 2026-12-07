@@ -18,6 +18,10 @@ import { NotificationCallback } from 'desktop-notifications'
 import { DesktopAliveEvent } from './stores/alive-store'
 import { CLIAction } from './cli-action'
 import { MainProcessConfig } from './main-process-config'
+import type {
+  ISshSpawnFailure,
+  ISshSpawnRequest,
+} from './ssh/ssh-spawn-channel'
 
 /**
  * Defines the simplex IPC channel names we use from the renderer
@@ -99,6 +103,18 @@ export type RequestChannels = {
   'show-installing-update': () => void
   'install-windows-cli': () => void
   'uninstall-windows-cli': () => void
+  'ssh-spawn-start-io': (id: number, stdin: Buffer) => void
+  'ssh-spawn-kill': (id: number) => void
+  'ssh-spawn-output': (
+    id: number,
+    stream: 'stdout' | 'stderr',
+    chunk: string | Buffer
+  ) => void
+  'ssh-spawn-exit': (
+    id: number,
+    exitCode: number,
+    spawnError: ISshSpawnFailure | null
+  ) => void
 }
 
 /**
@@ -154,4 +170,5 @@ export type RequestResponseChannels = {
   ) => Promise<string | null>
   'get-notifications-permission': () => Promise<DesktopNotificationPermission>
   'request-notifications-permission': () => Promise<boolean>
+  'ssh-spawn': (request: ISshSpawnRequest) => Promise<number | null>
 }

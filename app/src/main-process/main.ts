@@ -70,6 +70,7 @@ import {
   getConfigMigrationResult,
   migrateLegacyConfigDir,
 } from './migrate-config-dir'
+import { installSshSpawnHandlers } from './ssh-spawn'
 
 // Migrate the config directory from a previous app name (if needed) before
 // anything touches the userData directory.
@@ -523,6 +524,7 @@ app.on('ready', () => {
 
   possibleProtocols.forEach(protocol => setAsDefaultProtocolClient(protocol))
 
+  installSshSpawnHandlers()
   createWindow()
 
   const orderedWebRequest = new OrderedWebRequest(

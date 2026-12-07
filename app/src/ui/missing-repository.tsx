@@ -11,6 +11,7 @@ import { addSafeDirectory, getRepositoryType } from '../lib/git'
 import { Ref } from './lib/ref'
 import { Loading } from './lib/loading'
 import { formatSshRemoteLabel } from '../lib/ssh/ssh-remote-location'
+import { macOSLocalNetworkPermissionDetail } from '../lib/ssh/ssh-failure-message'
 
 interface IMissingRepositoryProps {
   readonly dispatcher: Dispatcher
@@ -164,6 +165,7 @@ export class MissingRepository extends React.Component<
                 It was last seen on{' '}
                 <span className="path">{formatSshRemoteLabel(sshRemote)}</span>.
                 The SSH host may be offline, or the remote path may have moved.{' '}
+                {macOSLocalNetworkPermissionDetail()?.concat(' ')}
               </>
             ) : (
               <>
