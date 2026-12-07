@@ -1,19 +1,16 @@
 import * as React from 'react'
-import { posix } from 'path'
 import untildify from 'untildify'
 
 import { Dispatcher } from '../dispatcher'
-import { Button } from '../lib/button'
 import { TextBox } from '../lib/text-box'
 import { Row } from '../lib/row'
 import { Select } from '../lib/select'
 import { RadioGroup } from '../lib/radio-group'
 import { Dialog, DialogContent, DialogError, DialogFooter } from '../dialog'
 import { OkCancelButtonGroup } from '../dialog/ok-cancel-button-group'
-import { FoldoutType } from '../../lib/app-state'
+import { PopupType } from '../../models/popup'
 import {
   ISshRemoteLocation,
-  formatSshRemoteLocation,
   isValidPort,
   parseSshManualConnectionInput,
 } from '../../lib/ssh/ssh-remote-location'
@@ -33,25 +30,10 @@ import {
 } from '../../lib/ssh/ssh-remote-hosts'
 import {
   expandRemotePath,
-  listRemoteDirectories,
-  probeSshRepository,
   testSshConnection,
 } from '../../lib/ssh/ssh-remote-git'
 
 type SshConnectMode = 'config' | 'manual'
-
-class RemoteDirectoryButton extends React.Component<{
-  readonly name: string
-  readonly onOpen: (name: string) => void
-}> {
-  private onClick = () => {
-    this.props.onOpen(this.props.name)
-  }
-
-  public render() {
-    return <Button onClick={this.onClick}>{this.props.name}/</Button>
-  }
-}
 
 interface IConnectSSHHostProps {
   readonly dispatcher: Dispatcher
@@ -71,9 +53,6 @@ interface IConnectSSHHostState {
   readonly connection: string
   readonly port: string
   readonly identityFile: string
-  readonly remotePath: string
-  readonly connectedLocation: ISshRemoteLocation | null
-  readonly directories: ReadonlyArray<string>
   readonly recentHosts: ReadonlyArray<ISshRecentHost>
   readonly selectedRecent: string
   readonly error: string | null
@@ -109,9 +88,6 @@ export class ConnectSSHHost extends React.Component<
       connection: '',
       port: '',
       identityFile: '',
-      remotePath: '',
-      connectedLocation: null,
-      directories: [],
       recentHosts: getRecentSshHosts(),
       selectedRecent: '',
       error: null,
@@ -128,8 +104,6 @@ export class ConnectSSHHost extends React.Component<
   }
 
   public render() {
-    const connected = this.state.connectedLocation !== null
-
     return (
       <Dialog
         id="connect-ssh-host"
@@ -151,25 +125,21 @@ export class ConnectSSHHost extends React.Component<
           {this.state.mode === 'config'
             ? this.renderConfigMode()
             : this.renderManualMode()}
-          {connected ? this.renderRemotePath() : null}
         </DialogContent>
 
         <DialogFooter>
           <OkCancelButtonGroup
-            okButtonText={connected ? 'Add repository' : 'Connect'}
-            okButtonDisabled={this.isSubmitDisabled(connected)}
+            okButtonText="Connect"
+            okButtonDisabled={this.isSubmitDisabled()}
           />
         </DialogFooter>
       </Dialog>
     )
   }
 
-  private isSubmitDisabled(connected: boolean): boolean {
+  private isSubmitDisabled(): boolean {
     if (this.state.busy) {
       return true
-    }
-    if (connected) {
-      return this.state.remotePath.trim().length === 0
     }
     if (this.state.mode === 'config') {
       return this.state.preview === null || this.state.resolvingAlias
@@ -356,42 +326,6 @@ export class ConnectSSHHost extends React.Component<
     )
   }
 
-  private renderRemotePath() {
-    return (
-      <>
-        <p className="ssh-remote-note">
-          Enter the remote working tree, or open a directory below. Status,
-          commit, branch, push, and pull run on this host. Push and pull use the
-          host's own Git credentials.
-        </p>
-        <Row>
-          <TextBox
-            label="Remote path"
-            placeholder="/home/user/src/project"
-            value={this.state.remotePath}
-            onValueChanged={this.onRemotePathChanged}
-          />
-          <Button onClick={this.onListDirectory}>List</Button>
-        </Row>
-        {this.state.directories.length > 0 ? (
-          <div className="ssh-remote-browser">
-            <Button onClick={this.onBrowseUp}>Up</Button>
-            <ul>
-              {this.state.directories.map(name => (
-                <li key={name}>
-                  <RemoteDirectoryButton
-                    name={name}
-                    onOpen={this.onOpenDirectory}
-                  />
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-      </>
-    )
-  }
-
   private filteredAliases(): readonly string[] {
     const filter = this.state.hostFilter.trim().toLowerCase()
     if (filter.length === 0) {
@@ -435,8 +369,6 @@ export class ConnectSSHHost extends React.Component<
       mode,
       modeChosen: true,
       resolvingAlias: false,
-      connectedLocation: null,
-      directories: [],
       error: null,
     })
   }
@@ -453,8 +385,6 @@ export class ConnectSSHHost extends React.Component<
         selectedAlias: '',
         preview: null,
         resolvingAlias: false,
-        connectedLocation: null,
-        directories: [],
         error: null,
       })
       return
@@ -469,8 +399,6 @@ export class ConnectSSHHost extends React.Component<
       selectedAlias: alias,
       preview: null,
       resolvingAlias: true,
-      connectedLocation: null,
-      directories: [],
       error: null,
     })
     this.resolveAlias(alias, request)
@@ -506,8 +434,6 @@ export class ConnectSSHHost extends React.Component<
   private onConnectionChanged = (connection: string) => {
     this.setState({
       connection,
-      connectedLocation: null,
-      directories: [],
       error: null,
       selectedRecent: '',
     })
@@ -516,8 +442,6 @@ export class ConnectSSHHost extends React.Component<
   private onPortChanged = (port: string) => {
     this.setState({
       port,
-      connectedLocation: null,
-      directories: [],
       error: null,
     })
   }
@@ -525,14 +449,8 @@ export class ConnectSSHHost extends React.Component<
   private onIdentityFileChanged = (identityFile: string) => {
     this.setState({
       identityFile,
-      connectedLocation: null,
-      directories: [],
       error: null,
     })
-  }
-
-  private onRemotePathChanged = (remotePath: string) => {
-    this.setState({ remotePath, error: null })
   }
 
   private onRecentHostChanged = (event: React.FormEvent<HTMLSelectElement>) => {
@@ -550,8 +468,6 @@ export class ConnectSSHHost extends React.Component<
       connection: `${host.user}@${host.hostname}`,
       port: host.port === null ? '' : String(host.port),
       identityFile: host.identityFile ?? '',
-      connectedLocation: null,
-      directories: [],
       error: null,
     })
   }
@@ -561,11 +477,7 @@ export class ConnectSSHHost extends React.Component<
       return
     }
 
-    if (this.state.connectedLocation === null) {
-      this.connect()
-    } else {
-      this.addRepository()
-    }
+    this.connect()
   }
 
   private connect = async () => {
@@ -578,11 +490,12 @@ export class ConnectSSHHost extends React.Component<
     try {
       await testSshConnection(location)
       const home = await expandRemotePath(location, '~')
+      if (!this.alive) {
+        return
+      }
       const recentHosts = rememberSshHost(recentHostFromLocation(location))
       const recentKey = sshRecentHostKey(recentHostFromLocation(location))
       this.setState(state => ({
-        connectedLocation: location,
-        remotePath: home,
         recentHosts,
         selectedRecent: recentKey,
         // A config-mode connection is stored as concrete user@host fields.
@@ -605,115 +518,19 @@ export class ConnectSSHHost extends React.Component<
             ? location.identityFile ?? ''
             : state.identityFile,
       }))
-      await this.listDirectory(location, home)
+      await this.props.dispatcher.showPopup({
+        type: PopupType.BrowseSSHRepositories,
+        location,
+        initialPath: home,
+      })
     } catch (error) {
-      this.setState({ error: errorMessage(error) })
+      if (this.alive) {
+        this.setState({ error: errorMessage(error) })
+      }
     } finally {
-      this.setState({ busy: false })
-    }
-  }
-
-  private onListDirectory = () => {
-    const location = this.state.connectedLocation
-    if (!location) {
-      return
-    }
-
-    this.listDirectory(location, this.state.remotePath)
-  }
-
-  private onBrowseUp = () => {
-    const location = this.state.connectedLocation
-    if (!location) {
-      return
-    }
-
-    const parent = posix.dirname(this.state.remotePath)
-    this.setState({ remotePath: parent })
-    this.listDirectory(location, parent)
-  }
-
-  private onOpenDirectory = (name: string) => {
-    const location = this.state.connectedLocation
-    if (!location) {
-      return
-    }
-
-    const next = posix.join(this.state.remotePath, name)
-    this.setState({ remotePath: next })
-    this.listDirectory(location, next)
-  }
-
-  private listDirectory = async (
-    location: ISshRemoteLocation,
-    directory: string
-  ) => {
-    this.setState({ busy: true, error: null, remotePath: directory })
-    try {
-      const directories = await listRemoteDirectories(location, directory)
-      this.setState(state =>
-        state.remotePath === directory ? { directories } : null
-      )
-    } catch (error) {
-      this.setState(state =>
-        state.remotePath === directory
-          ? { error: errorMessage(error), directories: [] }
-          : null
-      )
-    } finally {
-      this.setState({ busy: false })
-    }
-  }
-
-  private addRepository = async () => {
-    const base = this.state.connectedLocation
-    if (!base) {
-      return
-    }
-
-    this.setState({ busy: true, error: null })
-    try {
-      const remotePath = await expandRemotePath(base, this.state.remotePath)
-      const location = { ...base, remotePath }
-      const probe = await probeSshRepository(formatSshRemoteLocation(location))
-
-      if (probe.kind === 'bare') {
-        this.setState({
-          error:
-            'This directory appears to be a bare repository. Bare repositories are not currently supported.',
-        })
-        return
+      if (this.alive) {
+        this.setState({ busy: false })
       }
-
-      if (probe.kind === 'unsafe') {
-        this.setState({
-          error: `Git on the remote host rejected this repository (dubious ownership). On the remote host, run: git config --global --add safe.directory ${probe.path}`,
-        })
-        return
-      }
-
-      if (probe.kind === 'missing') {
-        this.setState({ error: probe.message })
-        return
-      }
-
-      const repositories = await this.props.dispatcher.addRepositories([
-        probe.topLevelWorkingDirectory,
-      ])
-
-      if (repositories.length === 0) {
-        this.setState({ error: 'Unable to add the remote repository.' })
-        return
-      }
-
-      this.props.onDismissed()
-      this.props.dispatcher.closeFoldout(FoldoutType.Repository)
-      this.props.dispatcher.selectRepository(repositories[0])
-      this.props.dispatcher.recordAddExistingRepository()
-    } catch (error) {
-      this.setState({ error: errorMessage(error) })
-    } finally {
-      this.setState({ busy: false })
     }
   }
 

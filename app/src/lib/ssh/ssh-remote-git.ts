@@ -138,13 +138,77 @@ export async function expandRemotePath(
   return normalizeRemotePath(trimmed)
 }
 
-export async function listRemoteDirectories(
+export interface IRemoteDirectoryEntry {
+  readonly name: string
+  readonly isGitRepository: boolean
+}
+
+export interface IRemoteDirectoryListing {
+  readonly currentIsGitRepository: boolean
+  readonly entries: ReadonlyArray<IRemoteDirectoryEntry>
+}
+
+export function parseRemoteDirectoryListing(
+  stdout: string
+): IRemoteDirectoryListing {
+  let currentIsGitRepository = false
+  const entries = new Array<IRemoteDirectoryEntry>()
+
+  for (const rawLine of stdout.split(/\r?\n/)) {
+    if (rawLine.length === 0) {
+      continue
+    }
+
+    if (rawLine === '__CUR_GIT__') {
+      currentIsGitRepository = true
+      continue
+    }
+
+    const tabIndex = rawLine.indexOf('\t')
+    if (tabIndex === -1) {
+      continue
+    }
+
+    const marker = rawLine.slice(0, tabIndex)
+    const name = rawLine.slice(tabIndex + 1)
+    if (name.length === 0 || name === '.' || name === '..' || name === '.git') {
+      continue
+    }
+
+    entries.push({
+      name,
+      isGitRepository: marker === '1',
+    })
+  }
+
+  return { currentIsGitRepository, entries }
+}
+
+export async function listRemoteDirectoryEntries(
   location: ISshRemoteLocation,
   directory: string
-): Promise<ReadonlyArray<string>> {
+): Promise<IRemoteDirectoryListing> {
+  const script = [
+    'cd -- "$1" || exit 1',
+    'if [ -e .git ]; then printf "__CUR_GIT__\\n"; fi',
+    'ls -1pa | while IFS= read -r entry; do',
+    '  case "$entry" in',
+    '    ./|../|.git/|"") continue ;;',
+    '    */)',
+    '      name=${entry%/}',
+    '      if [ -e "$name/.git" ]; then',
+    '        printf "1\\t%s\\n" "$name"',
+    '      else',
+    '        printf "0\\t%s\\n" "$name"',
+    '      fi',
+    '      ;;',
+    '  esac',
+    'done',
+  ].join('\n')
+
   const result = await execRemoteCommand(
     location,
-    `ls -1pa ${shellQuote(directory)}`
+    `sh -c ${shellQuote(script)} sh ${shellQuote(directory)}`
   )
   if (result.exitCode !== 0 || typeof result.stdout !== 'string') {
     throw new SshRemoteError(
@@ -152,12 +216,15 @@ export async function listRemoteDirectories(
     )
   }
 
-  return result.stdout
-    .split('\n')
-    .map(line => line.trim())
-    .filter(line => line.endsWith('/') && line !== './' && line !== '../')
-    .map(line => line.slice(0, -1))
-    .filter(name => name.length > 0)
+  return parseRemoteDirectoryListing(result.stdout)
+}
+
+export async function listRemoteDirectories(
+  location: ISshRemoteLocation,
+  directory: string
+): Promise<ReadonlyArray<string>> {
+  const listing = await listRemoteDirectoryEntries(location, directory)
+  return listing.entries.map(entry => entry.name)
 }
 
 export async function sshRemoteLocationExists(

@@ -196,6 +196,7 @@ import { InvalidatedToken } from './invalidated-token/invalidated-token'
 import { MultiCommitOperationKind } from '../models/multi-commit-operation'
 import { AddSSHHost } from './ssh/add-ssh-host'
 import { ConnectSSHHost } from './ssh-remote/connect-ssh-host'
+import { BrowseSSHRepositories } from './ssh-remote/browse-ssh-repositories'
 import { SSHKeyPassphrase } from './ssh/ssh-key-passphrase'
 import { getMultiCommitOperationChooseBranchStep } from '../lib/multi-commit-operation'
 import { ConfirmForcePush } from './rebase/confirm-force-push'
@@ -2201,6 +2202,16 @@ export class App extends React.Component<IAppProps, IAppState> {
             key="connect-ssh-host"
             onDismissed={onPopupDismissedFn}
             dispatcher={this.props.dispatcher}
+          />
+        )
+      case PopupType.BrowseSSHRepositories:
+        return (
+          <BrowseSSHRepositories
+            key="browse-ssh-repositories"
+            onDismissed={onPopupDismissedFn}
+            dispatcher={this.props.dispatcher}
+            location={popup.location}
+            initialPath={popup.initialPath}
           />
         )
       case PopupType.CreateRepository:

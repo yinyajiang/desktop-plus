@@ -727,24 +727,169 @@ dialog {
       flex: 0 0 7.5em;
       color: var(--text-secondary-color);
     }
+  }
+
+  &#browse-ssh-repositories {
+    width: 560px;
+    max-width: calc(100vw - var(--spacing-double));
+
+    .ssh-remote-note {
+      font-size: var(--font-size-sm);
+      color: var(--text-secondary-color);
+      margin-top: 0;
+    }
+
+    .ssh-remote-path-row {
+      align-items: center;
+      gap: var(--spacing-half);
+
+      .ssh-remote-up-button {
+        flex: 0 0 auto;
+      }
+
+      .ssh-remote-path-input {
+        flex: 1 1 auto;
+        min-width: 0;
+      }
+    }
+
+    .ssh-remote-filter-row {
+      margin-top: var(--spacing-half);
+    }
+
+    .ssh-remote-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--spacing);
+      margin-top: var(--spacing);
+      margin-bottom: var(--spacing-half);
+      font-size: var(--font-size-sm);
+      color: var(--text-secondary-color);
+    }
+
+    .ssh-remote-toolbar-actions {
+      display: flex;
+      align-items: center;
+      gap: var(--spacing-half);
+    }
+
+    .ssh-remote-toolbar-button {
+      height: 22px;
+      padding: 0 var(--spacing-half);
+      font-size: var(--font-size-sm);
+    }
 
     .ssh-remote-browser {
-      max-height: 160px;
-      overflow: auto;
-      margin-top: var(--spacing);
+      height: 260px;
+      max-height: 45vh;
+      overflow-y: auto;
       border: 1px solid var(--box-border-color);
       border-radius: var(--border-radius);
       padding: var(--spacing-half);
+      background: var(--box-background-color);
     }
 
     .ssh-remote-browser ul {
       list-style: none;
-      margin: var(--spacing-half) 0 0;
+      margin: 0;
       padding: 0;
     }
 
-    .ssh-remote-browser li {
+    .ssh-remote-entry {
+      display: flex;
+      align-items: center;
+      gap: var(--spacing-half);
+      border-radius: var(--border-radius);
+      padding: 2px 4px;
+
+      &:hover {
+        background: var(--box-alt-background-color);
+      }
+
+      &.is-selected {
+        background: var(--box-selected-background-color);
+      }
+    }
+
+    .ssh-remote-current-repo {
+      margin-bottom: var(--spacing-half);
+      border-bottom: 1px solid var(--box-border-color);
+      padding-bottom: var(--spacing-half);
+    }
+
+    .ssh-remote-entry-checkbox {
       margin: 0;
+      flex: 0 0 auto;
+
+      label {
+        margin: 0;
+      }
+    }
+
+    .ssh-remote-entry-main {
+      display: flex;
+      align-items: center;
+      gap: var(--spacing-half);
+      flex: 1 1 auto;
+      min-width: 0;
+      border: 0;
+      background: transparent;
+      color: var(--text-color);
+      font: inherit;
+      text-align: left;
+      padding: 4px 2px;
+      cursor: pointer;
+
+      &:disabled {
+        opacity: 0.6;
+        cursor: default;
+      }
+    }
+
+    .ssh-entry-icon {
+      flex: 0 0 auto;
+    }
+
+    .ssh-entry-icon-repo {
+      color: var(--link-button-color);
+    }
+
+    .ssh-entry-icon-dir {
+      color: var(--text-secondary-color);
+    }
+
+    .ssh-remote-entry-name {
+      flex: 1 1 auto;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .ssh-entry-git-badge {
+      flex: 0 0 auto;
+      font-size: 10px;
+      font-weight: var(--font-weight-semibold);
+      padding: 1px 6px;
+      border-radius: 999px;
+      border: 1px solid var(--box-border-color);
+      color: var(--link-button-color);
+      background: var(--background-color);
+    }
+
+    .ssh-remote-entry-open {
+      flex: 0 0 auto;
+      height: 22px;
+      min-width: 24px;
+      padding: 0 4px;
+    }
+
+    .ssh-remote-empty {
+      padding: var(--spacing-double) var(--spacing);
+      text-align: center;
+      color: var(--text-secondary-color);
+      font-size: var(--font-size-sm);
     }
   }
 

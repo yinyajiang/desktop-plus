@@ -28,6 +28,7 @@ import { BypassReasonType } from '../ui/secret-scanning/bypass-push-protection-d
 import { TerminalOutput, TerminalOutputListener } from '../lib/git'
 import type { IBYOKModel, IBYOKProvider } from '../lib/copilot/byok'
 import { IDeleteWorktreeOptions, WorktreeEntry } from './worktree'
+import { ISshRemoteLocation } from '../lib/ssh/ssh-remote-location'
 
 export enum PopupType {
   RenameBranch = 'RenameBranch',
@@ -42,6 +43,7 @@ export enum PopupType {
   ManageAccountRepositories = 'ManageAccountRepositories',
   AddRepository = 'AddRepository',
   ConnectToSSHHost = 'ConnectToSSHHost',
+  BrowseSSHRepositories = 'BrowseSSHRepositories',
   CreateRepository = 'CreateRepository',
   CloneRepository = 'CloneRepository',
   CreateBranch = 'CreateBranch',
@@ -243,6 +245,11 @@ export type PopupDetail =
     }
   | { type: PopupType.AddRepository; path?: string }
   | { type: PopupType.ConnectToSSHHost }
+  | {
+      type: PopupType.BrowseSSHRepositories
+      location: ISshRemoteLocation
+      initialPath: string
+    }
   | { type: PopupType.CreateRepository; path?: string }
   | {
       type: PopupType.CloneRepository
