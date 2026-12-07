@@ -389,58 +389,63 @@ describe('git/clone', () => {
     'skips assisted-commit source probes during local clones when no assisted run is active',
     { skip: skipAssistedTests },
     async t => {
-    const source = await setupEmptyRepository(t)
-    await makeCommit(source, {
-      entries: [{ path: 'README.md', contents: 'hello' }],
-      commitMessage: 'initial commit',
-    })
-    const destination = path.join(await createTempDirectory(t), 'cloned')
+      const source = await setupEmptyRepository(t)
+      await makeCommit(source, {
+        entries: [{ path: 'README.md', contents: 'hello' }],
+        commitMessage: 'initial commit',
+      })
+      const destination = path.join(await createTempDirectory(t), 'cloned')
 
-    const executed: string[] = []
-    GitPerf.start()
-    t.after(() => GitPerf.stop())
-    const originalMark = performance.mark.bind(performance)
-    t.mock.method(performance, 'mark', (name: string) => {
-      const separator = name.indexOf('::')
-      if (separator !== -1) {
-        executed.push(name.slice(separator + 2))
-      }
-      return originalMark(name)
-    })
+      const executed: string[] = []
+      GitPerf.start()
+      t.after(() => GitPerf.stop())
+      const originalMark = performance.mark.bind(performance)
+      t.mock.method(performance, 'mark', (name: string) => {
+        const separator = name.indexOf('::')
+        if (separator !== -1) {
+          executed.push(name.slice(separator + 2))
+        }
+        return originalMark(name)
+      })
 
-    await clone(source.path, destination, {})
+      await clone(source.path, destination, {})
 
-    assert.equal(existsSync(path.join(destination, '.git')), true)
-    const probeCommands = executed.filter(
-      cmd =>
-        cmd.startsWith('assistedCommit') ||
-        cmd.startsWith('getRepositoryType') ||
-        cmd.startsWith('listWorktrees')
-    )
-    assert.deepStrictEqual(probeCommands, [])
-  })
+      assert.equal(existsSync(path.join(destination, '.git')), true)
+      const probeCommands = executed.filter(
+        cmd =>
+          cmd.startsWith('assistedCommit') ||
+          cmd.startsWith('getRepositoryType') ||
+          cmd.startsWith('listWorktrees')
+      )
+      assert.deepStrictEqual(probeCommands, [])
+    }
+  )
 
   it(
     'allows an independent clone while the application execution directory is protected',
     { skip: skipAssistedTests },
     async t => {
-    const source = await setupEmptyRepository(t)
-    await makeCommit(source, {
-      entries: [{ path: 'README.md', contents: 'Synthetic clone contents' }],
-    })
-    const destination = path.join(await createTempDirectory(t), 'independent')
-    const applicationDirectory = path.resolve(__dirname, '../../../src/lib/git')
-    const protection = protectAssistedCommitResources(applicationDirectory, [
-      applicationDirectory,
-      await realpath(applicationDirectory),
-    ])
-    t.after(() => protection.release())
-    const lease = await acquireAssistedCommitGitLease(applicationDirectory)
-    t.after(() => lease.release())
-    await clone(source.path, destination, {})
-    assert.strictEqual(existsSync(path.join(destination, 'README.md')), true)
-    assert.strictEqual(existsSync(path.join(destination, '.git')), true)
-  })
+      const source = await setupEmptyRepository(t)
+      await makeCommit(source, {
+        entries: [{ path: 'README.md', contents: 'Synthetic clone contents' }],
+      })
+      const destination = path.join(await createTempDirectory(t), 'independent')
+      const applicationDirectory = path.resolve(
+        __dirname,
+        '../../../src/lib/git'
+      )
+      const protection = protectAssistedCommitResources(applicationDirectory, [
+        applicationDirectory,
+        await realpath(applicationDirectory),
+      ])
+      t.after(() => protection.release())
+      const lease = await acquireAssistedCommitGitLease(applicationDirectory)
+      t.after(() => lease.release())
+      await clone(source.path, destination, {})
+      assert.strictEqual(existsSync(path.join(destination, 'README.md')), true)
+      assert.strictEqual(existsSync(path.join(destination, '.git')), true)
+    }
+  )
 
   describe('local source coordination', { skip: skipAssistedTests }, () => {
     async function sourceFixture(t: TestContext, sharedPeer = false) {
@@ -782,68 +787,69 @@ describe(
   'clone destination admission during assisted runs',
   { skip: skipAssistedTests },
   () => {
-  it('rejects native clone checkout into protected selected working files', async t => {
-    const source = await seed(t, { file: 'Clone replacement\n' })
-    const target = await seed(t, { 'nested/file': 'Selected deletion\n' })
-    await unlink(path.join(target.path, 'nested/file'))
-    const h = await createAssistedCommitRunHarness(t)
-    const repository = await h.register(target)
-    const entered = deferred<void>()
-    const finish = deferred<void>()
-    h.propose.mock.mockImplementation(async (_account, analysis) => {
-      entered.resolve()
-      await finish.promise
-      return wholeSelectionResponse(analysis)
-    })
-    const operation = h.dispatcher.createCopilotAssistedCommits(
-      repository,
-      h.request(repository)
-    )
-    await entered.promise
-    try {
-      await assert.rejects(
-        clone(source.path, path.join(repository.path, 'nested'), {
-          defaultBranch: 'main',
-        }),
-        /assisted commit run/
+    it('rejects native clone checkout into protected selected working files', async t => {
+      const source = await seed(t, { file: 'Clone replacement\n' })
+      const target = await seed(t, { 'nested/file': 'Selected deletion\n' })
+      await unlink(path.join(target.path, 'nested/file'))
+      const h = await createAssistedCommitRunHarness(t)
+      const repository = await h.register(target)
+      const entered = deferred<void>()
+      const finish = deferred<void>()
+      h.propose.mock.mockImplementation(async (_account, analysis) => {
+        entered.resolve()
+        await finish.promise
+        return wholeSelectionResponse(analysis)
+      })
+      const operation = h.dispatcher.createCopilotAssistedCommits(
+        repository,
+        h.request(repository)
       )
-    } finally {
-      h.cancel(repository)
-      finish.resolve()
-      await operation
-    }
-    assert.strictEqual(
-      await optionalBytes(path.join(repository.path, 'nested/file')),
-      null
-    )
-    assert.strictEqual(await count(repository), 1)
-  })
-
-  it('reserves clone destinations before native checkout for reciprocal assisted admission', async t => {
-    const source = await seed(t, { file: 'Clone replacement\n' })
-    const target = await seed(t, { 'nested/file': 'Selected deletion\n' })
-    await unlink(path.join(target.path, 'nested/file'))
-    const h = await createAssistedCommitRunHarness(t)
-    const repository = await h.register(target)
-    let attempted:
-      | ReturnType<typeof h.dispatcher.createCopilotAssistedCommits>
-      | undefined
-    await clone(
-      source.path,
-      path.join(repository.path, 'nested'),
-      { defaultBranch: 'main' },
-      progress => {
-        if (progress.value === 0 && attempted === undefined) {
-          attempted = h.dispatcher.createCopilotAssistedCommits(
-            repository,
-            h.request(repository)
-          )
-        }
+      await entered.promise
+      try {
+        await assert.rejects(
+          clone(source.path, path.join(repository.path, 'nested'), {
+            defaultBranch: 'main',
+          }),
+          /assisted commit run/
+        )
+      } finally {
+        h.cancel(repository)
+        finish.resolve()
+        await operation
       }
-    )
-    assert.ok(attempted !== undefined)
-    assert.strictEqual((await attempted).kind, 'busy')
-    assert.strictEqual(h.propose.mock.callCount(), 0)
-    assert.strictEqual(await count(repository), 1)
-  })
-})
+      assert.strictEqual(
+        await optionalBytes(path.join(repository.path, 'nested/file')),
+        null
+      )
+      assert.strictEqual(await count(repository), 1)
+    })
+
+    it('reserves clone destinations before native checkout for reciprocal assisted admission', async t => {
+      const source = await seed(t, { file: 'Clone replacement\n' })
+      const target = await seed(t, { 'nested/file': 'Selected deletion\n' })
+      await unlink(path.join(target.path, 'nested/file'))
+      const h = await createAssistedCommitRunHarness(t)
+      const repository = await h.register(target)
+      let attempted:
+        | ReturnType<typeof h.dispatcher.createCopilotAssistedCommits>
+        | undefined
+      await clone(
+        source.path,
+        path.join(repository.path, 'nested'),
+        { defaultBranch: 'main' },
+        progress => {
+          if (progress.value === 0 && attempted === undefined) {
+            attempted = h.dispatcher.createCopilotAssistedCommits(
+              repository,
+              h.request(repository)
+            )
+          }
+        }
+      )
+      assert.ok(attempted !== undefined)
+      assert.strictEqual((await attempted).kind, 'busy')
+      assert.strictEqual(h.propose.mock.callCount(), 0)
+      assert.strictEqual(await count(repository), 1)
+    })
+  }
+)

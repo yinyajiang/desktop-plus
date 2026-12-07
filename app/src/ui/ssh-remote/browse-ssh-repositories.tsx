@@ -82,7 +82,7 @@ class RemoteDirectoryEntryRow extends React.Component<IRemoteEntryRowProps> {
           disabled={disabled}
           onClick={this.onRowClick}
           onDoubleClick={this.onRowDoubleClick}
-          title={
+          aria-label={
             entry.isGitRepository
               ? `${entry.name} (Git repository — click to select, double-click to open)`
               : `${entry.name} (Directory — click to open)`
@@ -147,6 +147,21 @@ export class BrowseSSHRepositories extends React.Component<
 > {
   private alive = true
   private listRequest = 0
+
+  public constructor(props: IBrowseSSHRepositoriesProps) {
+    super(props)
+
+    this.state = {
+      currentPath: props.initialPath,
+      pathInput: props.initialPath,
+      filter: '',
+      currentIsGitRepository: false,
+      entries: [],
+      selectedPaths: new Set<string>(),
+      error: null,
+      busy: true,
+    }
+  }
 
   private onPathInputChanged = (pathInput: string) => {
     this.setState({ pathInput, error: null })
@@ -229,21 +244,6 @@ export class BrowseSSHRepositories extends React.Component<
       return
     }
     this.addSelectedRepositories()
-  }
-
-  public constructor(props: IBrowseSSHRepositoriesProps) {
-    super(props)
-
-    this.state = {
-      currentPath: props.initialPath,
-      pathInput: props.initialPath,
-      filter: '',
-      currentIsGitRepository: false,
-      entries: [],
-      selectedPaths: new Set<string>(),
-      error: null,
-      busy: true,
-    }
   }
 
   public componentDidMount() {
