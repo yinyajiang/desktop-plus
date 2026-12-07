@@ -3,7 +3,9 @@ import { describe, it } from 'node:test'
 import { parseRemoteDirectoryListing } from '../../src/lib/ssh/ssh-remote-git'
 
 describe('parseRemoteDirectoryListing', () => {
-  it('distinguishes Git repositories from plain directories and skips .git', () => {
+  it(
+    'distinguishes Git repositories from plain directories and skips .git',
+    () => {
     const stdout = [
       '__CUR_GIT__',
       '0\t.',

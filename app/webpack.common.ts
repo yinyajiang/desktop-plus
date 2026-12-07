@@ -34,8 +34,10 @@ const commonConfig: webpack.Configuration = {
             loader: 'ts-loader',
             options: {
               transpileOnly: true,
+              ignoreDiagnostics: [5011],
               compilerOptions: {
                 preserveConstEnums: true,
+                rootDir: path.resolve(__dirname, '..'),
               },
             },
           },
@@ -241,6 +243,7 @@ highlighter.module!.rules = [
         options: {
           configFile: path.resolve(__dirname, 'src/highlighter/tsconfig.json'),
           transpileOnly: true,
+          ignoreDiagnostics: [5011],
         },
       },
     ],

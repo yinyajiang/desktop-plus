@@ -87,9 +87,9 @@ jobs:
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           npm ci --prefix app --ignore-scripts --no-audit --no-fund
-          ./node_modules/.bin/tsc -P vendor/desktop-notifications/tsconfig.json
-          ./node_modules/.bin/tsc -P vendor/desktop-trampoline/tsconfig.json
-          ./node_modules/.bin/tsc -P vendor/windows-argv-parser/tsconfig.json
+          ./node_modules/.bin/tsc -P vendor/desktop-notifications/tsconfig.json --outDir app/node_modules/desktop-notifications/dist
+          ./node_modules/.bin/tsc -P vendor/desktop-trampoline/tsconfig.json --outDir app/node_modules/desktop-trampoline/dist
+          ./node_modules/.bin/tsc -P vendor/windows-argv-parser/tsconfig.json --outDir app/node_modules/windows-argv-parser/build
       - run: npm run validate-electron-version
       - run: npm run typecheck
       - run: npm run lint
