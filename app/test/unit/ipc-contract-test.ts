@@ -76,6 +76,10 @@ describe('IPC channel contract', () => {
     'set-window-selected-repository',
     'restart-app',
     'set-title-bar-overlay-height',
+    'ssh-spawn-start-io',
+    'ssh-spawn-kill',
+    'ssh-spawn-output',
+    'ssh-spawn-exit',
   ] as const
 
   const expectedResponseChannels = [
@@ -110,6 +114,7 @@ describe('IPC channel contract', () => {
     'update-main-process-config',
     'get-main-process-config',
     'get-config-migration-result',
+    'ssh-spawn',
   ] as const
 
   describe('RequestChannels', () => {

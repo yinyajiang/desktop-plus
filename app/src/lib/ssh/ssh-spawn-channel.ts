@@ -48,6 +48,30 @@ export function isSshSpawnId(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0
 }
 
+export function isSshSpawnEncoding(value: unknown): value is SshSpawnEncoding {
+  return typeof value === 'string' && encodingSet.has(value)
+}
+
+/**
+ * Map a Node `BufferEncoding` (or `'buffer'`) onto the encodings the SSH
+ * spawn IPC channel accepts. Unknown aliases fall back to utf8.
+ */
+export function resolveSshSpawnEncoding(
+  encoding: BufferEncoding | 'buffer' | undefined
+): SshSpawnEncoding {
+  if (encoding === undefined) {
+    return 'utf8'
+  }
+  if (encoding === 'buffer') {
+    return 'buffer'
+  }
+
+  // Node's BufferEncoding includes the `utf-16le` alias; our channel list
+  // only accepts the canonical `utf16le` spelling.
+  const normalized = encoding === 'utf-16le' ? 'utf16le' : encoding
+  return isSshSpawnEncoding(normalized) ? normalized : 'utf8'
+}
+
 /**
  * Keep only the askpass variables the renderer computed. The main process
  * supplies `PATH`, `HOME`, and `SSH_AUTH_SOCK` from the app itself.

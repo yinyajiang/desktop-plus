@@ -3,7 +3,11 @@ import { EventEmitter } from 'events'
 import { PassThrough, Writable } from 'stream'
 
 import * as ipcRenderer from '../ipc-renderer'
-import { sshSpawnEnv, SshSpawnEncoding } from './ssh-spawn-channel'
+import {
+  resolveSshSpawnEncoding,
+  sshSpawnEnv,
+  SshSpawnEncoding,
+} from './ssh-spawn-channel'
 
 interface ISshMainSpawnOptions {
   readonly stdin?: string | Buffer
@@ -30,12 +34,10 @@ export async function spawnSshInMainProcess(
   options: ISshMainSpawnOptions
 ): Promise<ISshMainSpawnResult> {
   const id = ++nextSshSpawnId
-  const binary = options.encoding === 'buffer'
-  const textEncoding: BufferEncoding =
-    options.encoding === undefined || options.encoding === 'buffer'
-      ? 'utf8'
-      : options.encoding
-  const encoding: SshSpawnEncoding = binary ? 'buffer' : textEncoding
+  const encoding: SshSpawnEncoding = resolveSshSpawnEncoding(options.encoding)
+  const binary = encoding === 'buffer'
+  // Narrow away `'buffer'` so stream text encoding stays a BufferEncoding.
+  const textEncoding: BufferEncoding = encoding === 'buffer' ? 'utf8' : encoding
   const stdout = new PassThrough()
   const stderr = new PassThrough()
   if (!binary) {
