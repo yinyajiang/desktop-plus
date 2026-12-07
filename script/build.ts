@@ -381,20 +381,25 @@ function copyDependencies() {
     force: true,
   })
 
-  console.log('  Installing dependencies via npm…')
-  const npm = getNpmCommand([
-    'install',
-    '--package-lock=false',
-    '--install-links',
-    '--legacy-peer-deps',
-    '--cpu',
-    getDistArchitecture(),
-  ])
-  cp.execFileSync(npm.executable, npm.args, {
-    cwd: outRoot,
-    env: process.env,
-    stdio: 'inherit',
-  })
+  if (
+    Object.keys(pkg.dependencies).length > 0 ||
+    Object.keys(pkg.devDependencies).length > 0
+  ) {
+    console.log('  Installing dependencies via npm…')
+    const npm = getNpmCommand([
+      'install',
+      '--package-lock=false',
+      '--install-links',
+      '--legacy-peer-deps',
+      '--cpu',
+      getDistArchitecture(),
+    ])
+    cp.execFileSync(npm.executable, npm.args, {
+      cwd: outRoot,
+      env: process.env,
+      stdio: 'inherit',
+    })
+  }
 
   console.log('  Copying desktop-askpass-trampoline…')
   const trampolineSource = path.resolve(

@@ -52,7 +52,7 @@ if (result.status !== 0) {
 }
 
 // Offline (Flatpak) builds have no network, so submodules must be fetched beforehand.
-if (!isOffline()) {
+if (!isOffline() && process.env.DESKTOP_SKIP_SUBMODULE_UPDATE !== '1') {
   result = spawnSync(
     'git',
     ['submodule', 'update', '--recursive', '--init'],
@@ -72,27 +72,29 @@ if (result.status !== 0) {
   process.exit(result.status || 1)
 }
 
-// Capture output here so CI failures include the Playwright-specific error.
-result = spawnSync(
-  process.execPath,
-  [playwrightCliPath, 'install', 'ffmpeg'],
-  captureOutputOptions
-)
-
-if (result.status !== 0) {
-  console.error(
-    'Error: failed to install Playwright ffmpeg (video recording may not work)',
-    '\nplatform:',
-    process.platform,
-    '\nstatus:',
-    result.status,
-    '\nsignal:',
-    result.signal,
-    '\nerror:',
-    result.error,
-    '\nstdout:',
-    result.stdout,
-    '\nstderr:',
-    result.stderr
+if (process.env.CI !== 'true' || process.env.DESKTOP_INSTALL_FFMPEG === '1') {
+  // Capture output here so CI failures include the Playwright-specific error.
+  result = spawnSync(
+    process.execPath,
+    [playwrightCliPath, 'install', 'ffmpeg'],
+    captureOutputOptions
   )
+
+  if (result.status !== 0) {
+    console.error(
+      'Error: failed to install Playwright ffmpeg (video recording may not work)',
+      '\nplatform:',
+      process.platform,
+      '\nstatus:',
+      result.status,
+      '\nsignal:',
+      result.signal,
+      '\nerror:',
+      result.error,
+      '\nstdout:',
+      result.stdout,
+      '\nstderr:',
+      result.stderr
+    )
+  }
 }

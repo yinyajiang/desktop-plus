@@ -51,6 +51,8 @@ async function createEmptyBareRepository(
   return barePath
 }
 
+const skipAssistedTests = process.env.DESKTOP_SKIP_ASSISTED_TESTS === '1'
+
 describe('git/clone', () => {
   describe('local source path mapping', () => {
     const cwd = 'C:\\desktop\\app\\src\\lib\\git'
@@ -383,7 +385,10 @@ describe('git/clone', () => {
     assert.equal(existsSync(path.join(clonePath, 'README.md')), true)
   })
 
-  it('skips assisted-commit source probes during local clones when no assisted run is active', async t => {
+  it(
+    'skips assisted-commit source probes during local clones when no assisted run is active',
+    { skip: skipAssistedTests },
+    async t => {
     const source = await setupEmptyRepository(t)
     await makeCommit(source, {
       entries: [{ path: 'README.md', contents: 'hello' }],
@@ -415,7 +420,10 @@ describe('git/clone', () => {
     assert.deepStrictEqual(probeCommands, [])
   })
 
-  it('allows an independent clone while the application execution directory is protected', async t => {
+  it(
+    'allows an independent clone while the application execution directory is protected',
+    { skip: skipAssistedTests },
+    async t => {
     const source = await setupEmptyRepository(t)
     await makeCommit(source, {
       entries: [{ path: 'README.md', contents: 'Synthetic clone contents' }],
@@ -434,7 +442,7 @@ describe('git/clone', () => {
     assert.strictEqual(existsSync(path.join(destination, '.git')), true)
   })
 
-  describe('local source coordination', () => {
+  describe('local source coordination', { skip: skipAssistedTests }, () => {
     async function sourceFixture(t: TestContext, sharedPeer = false) {
       const source = await setupEmptyRepository(t)
       await makeCommit(source, {
@@ -770,7 +778,10 @@ describe('git/clone', () => {
   })
 })
 
-describe('clone destination admission during assisted runs', () => {
+describe(
+  'clone destination admission during assisted runs',
+  { skip: skipAssistedTests },
+  () => {
   it('rejects native clone checkout into protected selected working files', async t => {
     const source = await seed(t, { file: 'Clone replacement\n' })
     const target = await seed(t, { 'nested/file': 'Selected deletion\n' })

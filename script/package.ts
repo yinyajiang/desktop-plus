@@ -121,7 +121,9 @@ function packageWindows() {
     exe: `${nugetPkgName}.exe`,
     title: productName,
     setupExe: getWindowsStandaloneName(),
-    setupMsi: getWindowsInstallerName(),
+    ...(process.env.DESKTOP_SKIP_MSI === '1'
+      ? {}
+      : { setupMsi: getWindowsInstallerName() }),
   }
 
   if (shouldMakeDelta()) {

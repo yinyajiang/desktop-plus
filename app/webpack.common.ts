@@ -32,6 +32,12 @@ const commonConfig: webpack.Configuration = {
         use: [
           {
             loader: 'ts-loader',
+            options: {
+              transpileOnly: true,
+              compilerOptions: {
+                preserveConstEnums: true,
+              },
+            },
           },
         ],
         exclude: /node_modules/,
@@ -234,6 +240,7 @@ highlighter.module!.rules = [
         loader: 'ts-loader',
         options: {
           configFile: path.resolve(__dirname, 'src/highlighter/tsconfig.json'),
+          transpileOnly: true,
         },
       },
     ],

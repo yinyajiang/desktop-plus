@@ -35,6 +35,7 @@
     "generate-octicons": "ts-node -P script/tsconfig.json script/generate-octicons.ts",
     "generate-example-usage-data": "cross-env TEST_ENV=1 node --disable-warning=ExperimentalWarning --experimental-test-module-mocks --conditions=import --import tsx --import ./app/test/globals.mts script/generate-example-usage-data.mjs",
     "compile:script": "tsc -P script/tsconfig.json",
+    "typecheck": "tsc -P tsconfig.build.json --noEmit && tsc -P app/src/highlighter/tsconfig.json --noEmit && tsc -P script/tsconfig.json --noEmit",
     "lint": "npm run prettier && npm run lint:src --",
     "lint:fix": "npm run prettier -- --write && npm run lint:src:fix --",
     "markdownlint": "markdownlint **/*.{md,mdx} --config .markdownlint.js --rules .markdownlint-rules.js --ignore node_modules --ignore gemoji",

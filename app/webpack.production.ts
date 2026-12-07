@@ -29,16 +29,20 @@ const rendererConfig = merge({}, common.renderer, config, {
   plugins: [
     // Necessary to be able to use MiniCssExtractPlugin as a loader.
     new MiniCssExtractPlugin({ filename: 'renderer.css' }),
-    new BundleAnalyzerPlugin({
-      // this generates the static HTML file to view afterwards, rather
-      // than disrupting the user
-      analyzerMode: 'static',
-      openAnalyzer: false,
-      // we can't emit this directly to the dist directory because the
-      // build script immediately blows away dist after webpack is done
-      // compiling the source into bundles
-      reportFilename: 'renderer.report.html',
-    }),
+    ...(process.env.ANALYZE === '1'
+      ? [
+          new BundleAnalyzerPlugin({
+            // this generates the static HTML file to view afterwards, rather
+            // than disrupting the user
+            analyzerMode: 'static',
+            openAnalyzer: false,
+            // we can't emit this directly to the dist directory because the
+            // build script immediately blows away dist after webpack is done
+            // compiling the source into bundles
+            reportFilename: 'renderer.report.html',
+          }),
+        ]
+      : []),
   ],
 })
 

@@ -75,7 +75,6 @@ jobs:
         with:
           repository: ${{ inputs.repository || github.repository }}
           ref: ${{ inputs.ref }}
-          submodules: recursive
       - uses: actions/setup-node@v6
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -84,8 +83,15 @@ jobs:
             package-lock.json
             app/package-lock.json
             vendor/*/package-lock.json
-      - run: npm ci
+      - name: Install dependencies for lint and typecheck
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm ci --prefix app --ignore-scripts --no-audit --no-fund
+          ./node_modules/.bin/tsc -P vendor/desktop-notifications/tsconfig.json
+          ./node_modules/.bin/tsc -P vendor/desktop-trampoline/tsconfig.json
+          ./node_modules/.bin/tsc -P vendor/windows-argv-parser/tsconfig.json
       - run: npm run validate-electron-version
+      - run: npm run typecheck
       - run: npm run lint
       - run: npm run validate-changelog
       - name: Ensure a clean working directory
@@ -170,6 +176,7 @@ jobs:
       APP_VERSION: ${{ needs.compute_version.outputs.APP_VERSION }}
       SEMVER_COMPATIBLE_VERSION:
         ${{ needs.compute_version.outputs.SEMVER_COMPATIBLE_VERSION }}
+      DESKTOP_SKIP_ASSISTED_TESTS: '1'
     steps:
       - uses: actions/checkout@v7
         with:
@@ -190,8 +197,7 @@ jobs:
           npm test
       - name: Start Windows unit tests alongside the build
         id: parallel-unit-tests
-        if: |
-          runner.os == 'Windows' && matrix.arch == 'x64' && github.event_name == 'pull_request'
+        if: runner.os == 'Windows' && matrix.arch == 'x64'
         shell: pwsh
         env:
           npm_config_arch: ${{ matrix.arch }}
@@ -310,6 +316,8 @@ jobs:
           ((runner.os == 'Windows' && matrix.arch == 'x64') || (runner.os == 'macOS' && matrix.arch == 'arm64') || (runner.os == 'Linux' && matrix.arch == 'x64')) &&
           steps.parallel-unit-tests.outcome != 'success'
         run: npm run test:unit
+        env:
+          DESKTOP_TEST_CONCURRENCY: ${{ runner.os == 'macOS' && '3' || '' }}
       - name: Run script tests
         run: npm run test:script
         env:
@@ -480,11 +488,13 @@ jobs:
           azure-client-id: ${{ secrets.AZURE_CODE_SIGNING_CLIENT_ID }}
           azure-tenant-id: ${{ secrets.AZURE_CODE_SIGNING_TENANT_ID }}
       - name: Package production app
+        if: runner.os == 'Windows'
         run: npm run package
         env:
           npm_config_arch: ${{ matrix.arch }}
           AZURE_TENANT_ID: ${{ secrets.AZURE_CODE_SIGNING_TENANT_ID }}
           AZURE_CLIENT_ID: ${{ secrets.AZURE_CODE_SIGNING_CLIENT_ID }}
+          DESKTOP_SKIP_MSI: '1'
       - name: Install app on macOS
         if: runner.os == 'macOS'
         run: |

@@ -30,17 +30,86 @@ runs:
           app/package-lock.json
           vendor/*/package-lock.json
 
-    - name: Install ffmpeg
-      if: ${{ runner.os == 'Windows' && inputs.install-ffmpeg == 'true' }}
-      shell: bash
-      run: choco install ffmpeg --yes --no-progress
+    - name: Cache Electron and node-gyp downloads
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/Library/Caches/electron
+          ~/Library/Caches/node-gyp
+          ~/AppData/Local/electron/Cache
+          ~/AppData/Local/node-gyp
+          ~/.cache/electron
+          ~/.cache/node-gyp
+        key:
+          electron-gyp-${{ runner.os }}-${{ inputs.arch }}-${{
+          hashFiles('package-lock.json', 'app/package-lock.json') }}
+
+    - name: Cache Playwright ffmpeg
+      id: playwright-cache
+      if: ${{ inputs.install-ffmpeg == 'true' }}
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/Library/Caches/ms-playwright
+          ~/AppData/Local/ms-playwright
+          ~/.cache/ms-playwright
+        key:
+          playwright-ffmpeg-${{ runner.os }}-${{ inputs.arch }}-${{
+          hashFiles('package-lock.json') }}
+
+    - name: Cache node_modules on macOS
+      id: macos-node-modules-cache
+      if: ${{ runner.os == 'macOS' }}
+      uses: actions/cache@v4
+      with:
+        path: |
+          node_modules
+          app/node_modules
+          vendor/desktop-notifications/build
+          vendor/desktop-notifications/dist
+          vendor/desktop-trampoline/build
+          vendor/desktop-trampoline/dist
+          vendor/windows-argv-parser/build
+          vendor/printenvz/build
+        key:
+          node-modules-${{ runner.os }}-${{ inputs.arch }}-${{
+          inputs.node-version }}-${{ hashFiles('package-lock.json',
+          'app/package-lock.json', 'vendor/**', 'script/post-install.ts') }}
 
     - name: Install and build dependencies
+      if:
+        ${{ runner.os != 'macOS' ||
+        steps.macos-node-modules-cache.outputs.cache-hit != 'true' }}
       shell: bash
       run: npm ci
       env:
         npm_config_arch: ${{ inputs.arch }}
         TARGET_ARCH: ${{ inputs.arch }}
+        NPM_CONFIG_AUDIT: 'false'
+        NPM_CONFIG_FUND: 'false'
+        DESKTOP_SKIP_SUBMODULE_UPDATE: '1'
+        DESKTOP_INSTALL_FFMPEG:
+          ${{ inputs.install-ffmpeg == 'true' && '1' || '0' }}
+
+    - name: Install Playwright ffmpeg on cache hit
+      if:
+        ${{ runner.os == 'macOS' &&
+        steps.macos-node-modules-cache.outputs.cache-hit == 'true' &&
+        inputs.install-ffmpeg == 'true' &&
+        steps.playwright-cache.outputs.cache-hit != 'true' }}
+      shell: bash
+      run: |
+        node -e "
+          const path = require('path')
+          const cp = require('child_process')
+          const cli = path.join(
+            path.dirname(require.resolve('playwright/package.json')),
+            'cli.js'
+          )
+          cp.execFileSync(process.execPath, [cli, 'install', 'ffmpeg'], {
+            stdio: 'inherit',
+          })
+        "
 
     - name: Install arm64 cross-compilation tools
       if: ${{ runner.os == 'Linux' && inputs.arch == 'arm64' }}

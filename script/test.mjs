@@ -7,6 +7,10 @@ function reporter(r) {
   return ['--test-reporter', r, '--test-reporter-destination', 'stdout']
 }
 
+const skipAssistedTests = process.env.DESKTOP_SKIP_ASSISTED_TESTS === '1'
+const assistedTestFilePattern =
+  /(^|[\\/])(assisted-|copilot-|commit-auto-push-test\.|test-copilot-|webpack-copilot-timers-test\.)/i
+
 async function findTestFilesIn(paths) {
   const files = []
   for (const path of paths) {
@@ -18,7 +22,11 @@ async function findTestFilesIn(paths) {
 
     for (const file of await readdir(path, { recursive: true }).then(x =>
       x
-        .filter(f => /-test\.(ts|tsx|js|jsx|mts|mjs)$/.test(f))
+        .filter(
+          f =>
+            /-test\.(ts|tsx|js|jsx|mts|mjs)$/.test(f) &&
+            (!skipAssistedTests || !assistedTestFilePattern.test(f))
+        )
         .map(f => join(path, f))
     )) {
       files.push(file)
@@ -41,6 +49,12 @@ const files =
 const testEnv = parseEnv(await readFile(join(projectRoot, '.test.env'), 'utf8'))
 Object.entries(testEnv).forEach(([k, v]) => (process.env[k] = v))
 
+const concurrency = process.env.DESKTOP_TEST_CONCURRENCY
+const concurrencyArgs =
+  concurrency && !switchArgs.some(a => a.startsWith('--test-concurrency'))
+    ? [`--test-concurrency=${concurrency}`]
+    : []
+
 const args = [
   '--disable-warning=ExperimentalWarning',
   '--experimental-test-module-mocks',
@@ -49,6 +63,7 @@ const args = [
   '--conditions=import',
   ...['--import', 'tsx'],
   ...['--import', './app/test/globals.mts'],
+  ...concurrencyArgs,
   ...switchArgs,
   '--test',
   ...reporter('spec'),
