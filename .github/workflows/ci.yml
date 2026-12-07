@@ -887,7 +887,10 @@ jobs:
     name: Publish Windows update feed
     needs: [release_github, compute_version]
     runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/')
+    # Permanently off. This fork does not publish the Windows update feed to
+    # Cloudflare R2. Restore publishing only by editing this condition; do not
+    # add a secret or repository variable to turn it back on.
+    if: false
     permissions:
       contents: read
     env:
