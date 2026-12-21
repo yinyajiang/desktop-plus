@@ -1,3 +1,4 @@
+import { SystemDefaultProgramLabel } from '../../../models/editor-override'
 import * as React from 'react'
 import { join } from 'path'
 import { Dialog, DialogContent, DialogFooter } from '../../dialog'
@@ -34,6 +35,7 @@ import {
   RevealInFileManagerLabel,
 } from '../../lib/context-menu'
 import { openFile } from '../../lib/open-file'
+import { getDefaultFileAction } from '../../lib/default-file-action'
 import { revealInFileManager } from '../../../lib/app-shell'
 import { CopilotConflictsResolutionSummary } from './copilot-conflicts-resolution-summary'
 import { PopupType } from '../../../models/popup'
@@ -219,6 +221,7 @@ export class CopilotConflictsDialog extends React.Component<
     if (resolvedExternalEditor !== null) {
       items.push({
         label: `Open in ${resolvedExternalEditor}`,
+        hidden: resolvedExternalEditor === SystemDefaultProgramLabel,
         action: () => this.props.openFileInExternalEditor(absolutePath),
       })
     }
@@ -227,6 +230,7 @@ export class CopilotConflictsDialog extends React.Component<
       {
         label: OpenWithDefaultProgramLabel,
         action: () => openFile(absolutePath, dispatcher),
+        enabled: getDefaultFileAction(absolutePath) === 'open',
       },
       {
         label: RevealInFileManagerLabel,

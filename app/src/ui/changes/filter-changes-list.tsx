@@ -1,3 +1,4 @@
+import { SystemDefaultProgramLabel } from '../../models/editor-override'
 import * as React from 'react'
 import * as Path from 'path'
 
@@ -31,7 +32,6 @@ import { Author, UnknownAuthor } from '../../models/author'
 import { Checkbox, CheckboxValue } from '../lib/checkbox'
 import { CommitOptions, IFileListFilterState } from '../../lib/app-state'
 import {
-  isSafeFileExtension,
   DefaultEditorLabel,
   CopyFilePathLabel,
   RevealInFileManagerLabel,
@@ -40,6 +40,7 @@ import {
   CopySelectedPathsLabel,
   CopySelectedRelativePathsLabel,
 } from '../lib/context-menu'
+import { getDefaultFileAction } from '../lib/default-file-action'
 import { CommitMessage } from './commit-message'
 import { ChangedFile } from './changed-file'
 import { IAutocompletionProvider } from '../autocompletion'
@@ -374,7 +375,7 @@ export class FilterChangesList extends React.Component<
   IFilterChangesListProps,
   IFilterChangesListState
 > {
-  private filterTextBox: TextBox | undefined = undefined
+  private filterTextBox: TextBox | null = null
   private headerRef = createObservableRef<HTMLDivElement>()
   private includeAllCheckBoxRef = React.createRef<Checkbox>()
   private filterListRef =
@@ -432,6 +433,8 @@ export class FilterChangesList extends React.Component<
     Extract<FileTreeRow<WorkingDirectoryFileChange>, { kind: 'folder' }>
   >()
 
+  private hiddenFileIds = new Set<string>()
+
   /** The files passing the active filters, when the tree view is filtered */
   private getFilteredFiles = memoizeOne(
     (
@@ -454,6 +457,7 @@ export class FilterChangesList extends React.Component<
       collapsedFolders: ReadonlySet<string>
     ): ReadonlyArray<IFilterListGroup<IChangesListItem>> => {
       this.folderRows = new Map()
+      this.hiddenFileIds = new Set()
 
       const rows = buildFileTreeRows(files, collapsedFolders)
       const groups = new Array<{
@@ -471,6 +475,9 @@ export class FilterChangesList extends React.Component<
       for (const row of rows) {
         if (row.kind === 'folder') {
           this.folderRows.set(row.path, row)
+          if (row.collapsed) {
+            row.files.forEach(file => this.hiddenFileIds.add(file.id))
+          }
           groups.push({
             identifier: row.path,
             showHeader: true,
@@ -581,19 +588,6 @@ export class FilterChangesList extends React.Component<
     )
   }
 
-  /** IDs of the files hidden inside collapsed folders of the tree */
-  private getIdsInCollapsedFolders(): ReadonlySet<string> {
-    const ids = new Set<string>()
-    if (this.props.fileTreeView) {
-      for (const folder of this.folderRows.values()) {
-        if (folder.collapsed) {
-          folder.files.forEach(f => ids.add(f.id))
-        }
-      }
-    }
-    return ids
-  }
-
   private createListItems(
     files: ReadonlyArray<WorkingDirectoryFileChange>
   ): IFilterListGroup<IChangesListItem> {
@@ -698,7 +692,7 @@ export class FilterChangesList extends React.Component<
       return null
     }
 
-    const { isCommitting, rebaseConflictState } = this.props
+    const { rebaseConflictState } = this.props
     const include = getCheckBoxValueFromIncludeAll(
       WorkingDirectoryStatus.fromFiles(folder.files).includeAll
     )
@@ -711,9 +705,12 @@ export class FilterChangesList extends React.Component<
         collapsed={folder.collapsed}
         fileCount={folder.files.length}
         onToggleCollapsed={this.onToggleFolderCollapsed}
+        enableArrowDisclosure={true}
         onContextMenu={this.onFolderContextMenu}
         include={include}
-        disableInclude={isCommitting || rebaseConflictState !== null}
+        disableInclude={
+          this.isSelectionDisabled || rebaseConflictState !== null
+        }
         onIncludeChanged={this.onFolderIncludeChanged}
       />
     )
@@ -747,7 +744,7 @@ export class FilterChangesList extends React.Component<
     event: React.MouseEvent<HTMLDivElement>
   ) => {
     const folder = this.folderRows.get(path)
-    if (folder === undefined || this.props.isCommitting) {
+    if (folder === undefined || this.isSelectionDisabled) {
       return
     }
 
@@ -755,45 +752,39 @@ export class FilterChangesList extends React.Component<
 
     const { files } = folder
     const { repository, dispatcher, workingDirectory } = this.props
+    const allChanges = files.length === workingDirectory.files.length
     const canChange = this.props.rebaseConflictState === null
 
     showContextualMenu([
       {
-        label: __DARWIN__ ? 'Expand Recursively' : 'Expand recursively',
+        label: __DARWIN__
+          ? 'Discard Changes in Folder…'
+          : 'Discard changes in folder…',
+        action: () =>
+          this.props.onDiscardChangesFromFiles(files, allChanges, false),
+        enabled: canChange,
+      },
+      {
+        label: __DARWIN__
+          ? 'Stash Changes in Folder'
+          : 'Stash changes in folder',
+        action: () => this.props.onStashChangesFromFiles(files, allChanges),
+        enabled:
+          canChange &&
+          this.props.branch !== null &&
+          this.props.conflictState === null &&
+          !hasConflictedFiles(workingDirectory),
+      },
+      { type: 'separator' },
+      {
+        label: __DARWIN__ ? 'Expand Contents' : 'Expand contents',
         action: () => this.setFoldersCollapsedRecursively(path, false),
       },
       {
-        label: __DARWIN__ ? 'Collapse Recursively' : 'Collapse recursively',
+        label: __DARWIN__ ? 'Collapse Contents' : 'Collapse contents',
         action: () => this.setFoldersCollapsedRecursively(path, true),
       },
       { type: 'separator' },
-      {
-        label: __DARWIN__
-          ? 'Include Files in Folder'
-          : 'Include files in folder',
-        action: () => this.props.onIncludeChanged(files, true),
-        enabled: canChange,
-      },
-      {
-        label: __DARWIN__
-          ? 'Exclude Files in Folder'
-          : 'Exclude files in folder',
-        action: () => this.props.onIncludeChanged(files, false),
-        enabled: canChange,
-      },
-      { type: 'separator' },
-      {
-        label: __DARWIN__
-          ? 'Discard All Changes in Folder…'
-          : 'Discard all changes in folder…',
-        action: () =>
-          this.props.onDiscardChangesFromFiles(
-            files,
-            files.length === workingDirectory.files.length,
-            false
-          ),
-        enabled: canChange,
-      },
       {
         label: __DARWIN__
           ? 'Ignore Folder (Add to .gitignore)'
@@ -1074,6 +1065,7 @@ export class FilterChangesList extends React.Component<
 
     return {
       label: openInExternalEditor,
+      hidden: externalEditorLabel === SystemDefaultProgramLabel,
       action: () => {
         this.props.onOpenItemInExternalEditor(file.path)
       },
@@ -1086,8 +1078,7 @@ export class FilterChangesList extends React.Component<
   ): ReadonlyArray<IMenuItem> {
     const { id, path, status } = file
 
-    const extension = Path.extname(path)
-    const isSafeExtension = isSafeFileExtension(extension)
+    const canOpenWithDefaultProgram = getDefaultFileAction(path) === 'open'
 
     const { workingDirectory, selectedFileIDs } = this.props
 
@@ -1223,7 +1214,7 @@ export class FilterChangesList extends React.Component<
       {
         label: OpenWithDefaultProgramLabel,
         action: () => this.props.onOpenItem(path),
-        enabled: enabled && isSafeExtension,
+        enabled: enabled && canOpenWithDefaultProgram,
       }
     )
 
@@ -1235,8 +1226,7 @@ export class FilterChangesList extends React.Component<
   ): ReadonlyArray<IMenuItem> {
     const { path, status } = file
 
-    const extension = Path.extname(path)
-    const isSafeExtension = isSafeFileExtension(extension)
+    const canOpenWithDefaultProgram = getDefaultFileAction(path) === 'open'
 
     const items = new Array<IMenuItem>()
 
@@ -1257,7 +1247,7 @@ export class FilterChangesList extends React.Component<
       {
         label: OpenWithDefaultProgramLabel,
         action: () => this.props.onOpenItem(path),
-        enabled: enabled && isSafeExtension,
+        enabled: enabled && canOpenWithDefaultProgram,
       }
     )
 
@@ -1781,9 +1771,11 @@ export class FilterChangesList extends React.Component<
     const filteredSet = new Map<string, IChangesListItem>()
     filteredItems.forEach(f => filteredSet.set(f.id, f))
     // Files in collapsed tree folders are hidden, not filtered out
-    const hiddenIds = this.getIdsInCollapsedFolders()
-    for (const change of this.props.workingDirectory.files) {
-      if (hiddenIds.has(change.id)) {
+    if (this.props.fileTreeView) {
+      for (const change of this.props.workingDirectory.files) {
+        if (!this.hiddenFileIds.has(change.id)) {
+          continue
+        }
         filteredSet.set(change.id, {
           text: [change.path],
           id: change.id,
@@ -1800,8 +1792,8 @@ export class FilterChangesList extends React.Component<
   ) => {
     // Collapsing a folder removes its selected files from the list, which the
     // list reports as them being deselected. Keep them selected instead.
-    if (source.kind === 'filter') {
-      const hiddenIds = this.getIdsInCollapsedFolders()
+    if (source.kind === 'filter' && this.props.fileTreeView) {
+      const hiddenIds = this.hiddenFileIds
       const shownIds = new Set(items.map(i => i.id))
       const { selectedItems } = this.state
       if (
@@ -1852,8 +1844,10 @@ export class FilterChangesList extends React.Component<
   }
 
   private onTextBoxRef = (component: TextBox | null) => {
-    this.filterTextBox = component ?? undefined
+    this.filterTextBox = component
   }
+
+  private getFilterTextBox = () => this.filterTextBox
 
   private onFilterKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
     if (this.filterListRef.current) {
@@ -1962,6 +1956,10 @@ export class FilterChangesList extends React.Component<
 
   public render() {
     const { workingDirectory, isCommitting } = this.props
+    const groups = this.getGroups()
+    const hasHiddenSelection =
+      this.props.fileTreeView &&
+      this.state.selectedItems.some(item => this.hiddenFileIds.has(item.id))
 
     return (
       <>
@@ -1980,12 +1978,14 @@ export class FilterChangesList extends React.Component<
                 ? this.props.fileListFilter.filterText
                 : ''
             }
-            filterTextBox={this.filterTextBox}
+            getFilterTextBox={this.getFilterTextBox}
             onFilterListResultsChanged={this.onFilterListResultsChanged}
             selectedItems={this.state.selectedItems}
+            hasHiddenSelection={hasHiddenSelection}
             selectionMode="multi"
             renderItem={this.renderChangedFile}
             renderGroupHeader={this.renderFolder}
+            navigateHeaders={this.props.fileTreeView}
             onItemClick={this.onChangedFileClick}
             onItemDoubleClick={this.onChangedFileDoubleClick}
             onItemKeyboardFocus={this.onChangedFileFocus}
@@ -1994,7 +1994,7 @@ export class FilterChangesList extends React.Component<
             setScrollTop={this.props.changesListScrollTop}
             onItemKeyDown={this.onItemKeyDown}
             onSelectionChanged={this.onListSelectionChanged}
-            groups={this.getGroups()}
+            groups={groups}
             filterMethod={
               this.props.fileListFilter.isIncludedInCommit ||
               this.props.fileListFilter.isNewFile ||

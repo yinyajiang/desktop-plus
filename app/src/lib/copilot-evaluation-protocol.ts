@@ -1,9 +1,11 @@
 /** Capabilities exposed to the private evaluator by this Desktop revision. */
 export const CopilotEvaluationCapabilities = {
   protocolVersion: 1,
-  features: ['assisted-commit'],
+  features: ['assisted-commit', 'commit-message'],
   inputKinds: ['analysis', 'repository'],
 } as const
+
+export type CopilotEvaluationFeature = 'assisted-commit' | 'commit-message'
 
 /** Selected-only adapter data, independent of application or Electron imports. */
 export interface IEvaluationAnalysis {
@@ -13,6 +15,7 @@ export interface IEvaluationAnalysis {
     readonly kind: 'text-hunk' | 'atomic'
     readonly path: string
     readonly oldPath?: string
+    readonly changedLineCount?: number
     readonly diff: string
   }>
 }
@@ -27,6 +30,13 @@ type CopilotAssistedCommitResponse =
         readonly title: string
         readonly description?: string
         readonly changeIds: ReadonlyArray<string>
+        readonly partialChanges?: ReadonlyArray<{
+          readonly changeId: string
+          readonly lineRanges: ReadonlyArray<{
+            readonly start: number
+            readonly end: number
+          }>
+        }>
       }>
     }
   | {
@@ -35,6 +45,12 @@ type CopilotAssistedCommitResponse =
       readonly title: string
       readonly description?: string
     }
+
+type CopilotCommitMessageEvaluationResponse = {
+  readonly kind: 'commit-message'
+  readonly title: string
+  readonly description: string
+}
 
 /** Serializable fixture inputs; paths are relative to a disposable repository. */
 export interface IEvaluationRepositoryInput {
@@ -58,6 +74,15 @@ export type EvaluationFixtureResponse =
         readonly description?: string
         /** Omitted means every selected unit, otherwise all units on these paths. */
         readonly paths?: ReadonlyArray<string>
+        readonly partialPaths?: ReadonlyArray<{
+          readonly path: string
+          /** Optional 0-based hunk index within changes for `path`. */
+          readonly hunkIndex?: number
+          readonly lineRanges: ReadonlyArray<{
+            readonly start: number
+            readonly end: number
+          }>
+        }>
       }>
     }
   | {
@@ -65,11 +90,16 @@ export type EvaluationFixtureResponse =
       readonly title: string
       readonly description?: string
     }
+  | {
+      readonly type: 'commit-message'
+      readonly title: string
+      readonly description?: string
+    }
 
 /** Versioned adapter input. The private evaluator supplies validated plain data. */
 export interface ICopilotEvaluationRequest {
   readonly protocolVersion: 1
-  readonly feature: 'assisted-commit'
+  readonly feature: CopilotEvaluationFeature
   readonly model: string
   readonly input:
     | IEvaluationRepositoryInput
@@ -97,7 +127,7 @@ export interface ICopilotEvaluationRequest {
 
 /** Approved benchmark observations, not SDK journals or credential material. */
 export interface ICopilotEvaluationTurn {
-  readonly mode: AssistedCommitPlanningMode
+  readonly mode: AssistedCommitPlanningMode | 'commit-message'
   readonly model: string
   readonly systemPrompt: string
   readonly userPrompt: string
@@ -110,11 +140,14 @@ export interface ICopilotEvaluationTurn {
 /** Stable bridge envelope, including observations collected before a failure. */
 export interface ICopilotEvaluationResult {
   readonly protocolVersion: 1
-  readonly feature: 'assisted-commit'
+  readonly feature: CopilotEvaluationFeature
   readonly status: 'ok' | 'error'
   readonly transport: 'copilot' | 'fixture' | 'unknown'
   readonly analysis?: IEvaluationAnalysis
-  readonly response?: CopilotAssistedCommitResponse
+  readonly diff?: string
+  readonly response?:
+    | CopilotAssistedCommitResponse
+    | CopilotCommitMessageEvaluationResponse
   readonly validation?: {
     readonly kind: 'analysis' | 'repository'
     readonly trees?: ReadonlyArray<string>

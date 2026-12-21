@@ -140,7 +140,7 @@ export type RequestResponseChannels = {
     addSpellCheckMenu: boolean
   ) => Promise<ReadonlyArray<number> | null>
   'is-window-focused': () => Promise<boolean>
-  'open-external': (path: string) => Promise<boolean>
+  'open-in-browser': (url: string) => Promise<boolean>
   'is-in-application-folder': () => Promise<boolean | null>
   'move-to-applications-folder': () => Promise<void>
   'check-for-updates': (url: string) => Promise<Error | undefined>
@@ -171,4 +171,5 @@ export type RequestResponseChannels = {
   'get-notifications-permission': () => Promise<DesktopNotificationPermission>
   'request-notifications-permission': () => Promise<boolean>
   'ssh-spawn': (request: ISshSpawnRequest) => Promise<number | null>
+  'open-notification-settings': () => Promise<boolean>
 }

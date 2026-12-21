@@ -88,6 +88,7 @@ import {
   parseModelKey,
 } from '../copilot/byok'
 import { getConflictResolutionModelDisplay } from '../copilot/conflict-resolution-model'
+import { selectFilesForCommitMessageDiff } from '../copilot-commit-message'
 import type {
   CopilotModelRequest,
   CopilotProviderConfig,
@@ -488,7 +489,7 @@ import { WorkflowPreferences } from '../../models/workflow-preferences'
 import { RepositoryIndicatorUpdater } from './helpers/repository-indicator-updater'
 import { isAttributableEmailFor } from '../email'
 import { TrashNameLabel } from '../../ui/lib/context-menu'
-import { isSafeFileExtension } from '../../ui/lib/context-menu'
+import { getDefaultFileAction } from '../../ui/lib/default-file-action'
 import { GitError as DugiteError } from 'dugite'
 import {
   ErrorWithMetadata,
@@ -1377,6 +1378,13 @@ export class AppStore extends TypedBaseStore<IAppState> {
         accounts.some(account => this.accountsStore.isRefreshable(account))
       )
       this.assistedCommits.context.abortUnauthorized()
+      void this.assistedCommits.context
+        .refreshAvailability(
+          this.getRepositoriesForAssistedCommitAvailability()
+        )
+        .catch(error => {
+          log.warn('Failed to refresh assisted commit availability', error)
+        })
       this.syncCopilotModelsFromCache()
       this.syncCopilotQuotaSnapshotsFromCache()
       this.updateCopilotModelsForCurrentAccount()
@@ -6142,6 +6150,19 @@ export class AppStore extends TypedBaseStore<IAppState> {
 
   /** This shouldn't be called directly. See `Dispatcher`. */
   public async _showFoldout(foldout: Foldout): Promise<void> {
+    if (
+      (foldout.type === FoldoutType.Branch ||
+        foldout.type === FoldoutType.Worktree) &&
+      this.selectedRepository instanceof Repository &&
+      (isAssistedCommitRepositoryLocked(
+        this.repositoryStateCache.get(this.selectedRepository).changesState
+          .assistedCommit
+      ) ||
+        isRepositoryAffectedByAssistedCommit(this.selectedRepository.path))
+    ) {
+      return
+    }
+
     this.currentFoldout = foldout
 
     // Showing the worktree foldout makes the worktree dropdown visible even
@@ -6896,6 +6917,12 @@ export class AppStore extends TypedBaseStore<IAppState> {
       return
     }
 
+    void this.assistedCommits.context
+      .refreshAvailability([repository])
+      .catch(error => {
+        log.warn('Failed to refresh assisted commit availability', error)
+      })
+
     if (this.repositoryStateCache.has(repository)) {
       this.repositoryStateCache.updateBranchesState(repository, () => ({
         openPullRequests: [],
@@ -6904,6 +6931,19 @@ export class AppStore extends TypedBaseStore<IAppState> {
       }))
       this.clearBranchProtectionState(repository)
     }
+  }
+
+  private getRepositoriesForAssistedCommitAvailability(): ReadonlyArray<Repository> {
+    const repositories = this.repositories.filter(
+      (r): r is Repository => r instanceof Repository
+    )
+    if (
+      this.selectedRepository instanceof Repository &&
+      !repositories.includes(this.selectedRepository)
+    ) {
+      repositories.push(this.selectedRepository)
+    }
+    return repositories
   }
 
   /**
@@ -9452,7 +9492,9 @@ export class AppStore extends TypedBaseStore<IAppState> {
           undefined
         const diff = await getFilesDiffText(
           repository,
-          filesSelected,
+          commitToAmend
+            ? filesSelected
+            : selectFilesForCommitMessageDiff(filesSelected),
           commitToAmend ? `${commitToAmend}^` : undefined
         )
         if (!diff) {
@@ -10845,9 +10887,9 @@ export class AppStore extends TypedBaseStore<IAppState> {
     }
   }
 
-  /** Takes a URL and opens it using the system default application */
+  /** Opens an HTTP(S) URL in the system default browser. */
   public _openInBrowser(url: string): Promise<boolean> {
-    return shell.openExternal(url)
+    return shell.openInBrowser(url)
   }
 
   public async _getBranchNamePresets(
@@ -10950,13 +10992,8 @@ export class AppStore extends TypedBaseStore<IAppState> {
       return
     }
 
-    // The default action for restricted file types is to execute them
-    if (!isSafeFileExtension(Path.extname(fullPath))) {
-      this.emitError(
-        new Error(
-          `Desktop Plus will not open ${fullPath} in the system default program because doing so could execute it.`
-        )
-      )
+    if (getDefaultFileAction(fullPath) === 'reveal') {
+      shell.showItemInFolder(fullPath)
       return
     }
 

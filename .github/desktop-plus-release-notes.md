@@ -1,8 +1,8 @@
-Desktop Plus v3.7.2-beta1
+Desktop Plus v4.0.2-beta1
 
 Upstream:
-- [GitHub Desktop 3.7.1-beta2 release notes](https://github.com/desktop/desktop/releases/tag/release-3.7.1-beta2)
-- [GitHub Desktop 3.7.2-beta1 release notes](https://github.com/desktop/desktop/releases/tag/release-3.7.2-beta1)
+- [GitHub Desktop 4.0.1 release notes](https://github.com/desktop/desktop/releases/tag/release-4.0.1)
+- [GitHub Desktop 4.0.2-beta1 release notes](https://github.com/desktop/desktop/releases/tag/release-4.0.2-beta1)
 
 ## Changes and improvements:
 
@@ -12,21 +12,19 @@ Upstream:
 
 - Open the remote repository in your terminal. Ignore files and edit `.gitignore` on the host. A symbolic link is not followed.
 
+- [#343] You can now use the arrow keys to navigate the file tree. Use the Left and Right arrow keys to collapse and expand folders.
+
+- [#345] When multiple consecutive commits are selected in the history tab, the header now displays the size of the combined changes (+/- lines added/removed).
+
 - [#336] You can now customize the repository icon and color in the repository list. This allows you to quickly find your repositories by making them visually distinct.  
   Go to "File > Repository options... > Appearance" to set the alias, icon and color.  
   Alternatively, simply right-click the repository in the list and select "Create alias" / "Change alias".
-
-- [#330] The commit graph view now uses the same font size as the plain list. Thanks @3vorp!
-
-- [#331] Merge commits in the commit graph view now use the same muted italic style as in the plain list.
-
-- [#332] In the commit graph view, the branch/tag names now have a more consistent style and have been moved to the right of the commit message.
 
 ## Fixes:
 
 - The SSH destination is separated with `--`, so a user name that starts with `-` cannot be parsed as an extra ssh option.
 - Conflict-resolution diffs for SSH repositories run on this machine. The comparison uses the local temporary files and does not inherit `core.autocrlf` from the directory Desktop was launched from.
-- [#335] Restored a missing tooltip when hovering over a commit date.
+- [#348] Fixed duplicate entries in the context menu when the configured external editor is "Use system default program".
 
 ## Known limitations:
 
