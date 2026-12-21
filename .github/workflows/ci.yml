@@ -710,9 +710,8 @@ jobs:
 
       - name: Replace unsigned installers with signed ones
         run: |
-          for arch in x64 arm64; do
-            cp signed/DesktopPlus-*-windows-$arch.exe signed/DesktopPlus-*-windows-$arch.msi artifacts/Windows-$arch/
-          done
+          # The build matrix only produces Windows x64.
+          cp signed/DesktopPlus-*-windows-x64.exe signed/DesktopPlus-*-windows-x64.msi artifacts/Windows-x64/
 
       # Overwrite the build artifacts so that the release jobs pick up the
       # signed installers without having to know about this job
@@ -721,14 +720,6 @@ jobs:
         with:
           name: Windows-x64
           path: artifacts/Windows-x64/
-          if-no-files-found: error
-          overwrite: true
-
-      - name: Upload signed Windows arm64 artifacts
-        uses: actions/upload-artifact@v7
-        with:
-          name: Windows-arm64
-          path: artifacts/Windows-arm64/
           if-no-files-found: error
           overwrite: true
 
@@ -772,16 +763,30 @@ jobs:
         with:
           name: Desktop Plus v${{ env.APP_VERSION }}
           body: ${{ steps.release_notes.outputs.body }}
+          # macOS and Windows only. Linux packages are a separate step below.
           files: |
-            artifacts/**/DesktopPlus-*.AppImage
-            artifacts/**/DesktopPlus-*.AppImage.zsync
-            artifacts/**/DesktopPlus-*.deb
-            artifacts/**/DesktopPlus-*.rpm
             artifacts/**/DesktopPlus-*.exe
             artifacts/**/DesktopPlus-*.msi
             artifacts/**/DesktopPlus-*-full.nupkg
             artifacts/**/DesktopPlus-*.zip
           draft: false
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # Off unless PUBLISH_LINUX_PACKAGES=true, which also puts Linux back in
+      # the build matrix above.
+      - name: Attach Linux release packages
+        if: vars.PUBLISH_LINUX_PACKAGES == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Desktop Plus v${{ env.APP_VERSION }}
+          body: ${{ steps.release_notes.outputs.body }}
+          files: |
+            artifacts/**/DesktopPlus-*.AppImage
+            artifacts/**/DesktopPlus-*.AppImage.zsync
+            artifacts/**/DesktopPlus-*.deb
+            artifacts/**/DesktopPlus-*.rpm
           fail_on_unmatched_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
