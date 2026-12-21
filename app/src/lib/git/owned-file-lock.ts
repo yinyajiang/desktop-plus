@@ -113,6 +113,21 @@ function waitForRetry(delayMs: number, signal?: AbortSignal): Promise<void> {
   })
 }
 
+function isRetryableExclusiveLockError(error: unknown): boolean {
+  if (!isErrnoException(error)) {
+    return false
+  }
+  if (error.code === 'EEXIST') {
+    return true
+  }
+  // On Windows, opening a lock file while another handle is unlinking it
+  // (STATUS_DELETE_PENDING) can transiently fail with EPERM/EACCES instead of EEXIST.
+  return (
+    process.platform === 'win32' &&
+    (error.code === 'EPERM' || error.code === 'EACCES')
+  )
+}
+
 async function openExclusiveLock(
   path: string,
   mode: number,
@@ -129,11 +144,7 @@ async function openExclusiveLock(
     try {
       return await open(path, 'wx', mode)
     } catch (error) {
-      if (
-        !isErrnoException(error) ||
-        error.code !== 'EEXIST' ||
-        timeoutMs <= 0
-      ) {
+      if (!isRetryableExclusiveLockError(error) || timeoutMs <= 0) {
         throw error
       }
       const remaining = deadline - Date.now()
