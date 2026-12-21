@@ -306,6 +306,8 @@ async function registerSshRepository(
     false,
     null,
     null,
+    null,
+    null,
     'main',
     {},
     null,
